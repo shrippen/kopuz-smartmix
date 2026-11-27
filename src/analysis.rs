@@ -1,0 +1,329 @@
+//! The beat grid at one end of a track, from the host's decoded excerpt,
+//! kept in the plugin's store so a track is analysed once.
+//!
+//! ```text
+//! store "v1:<end>:<key>" --hit--> grid
+//!        | miss
+//!        v
+//! excerpt 60 s -> trim silence -> 45 s next to the music -> beat::analyze
+//!        -> last/first 14 downbeats -> store -> grid
+//! ```
+
+use std::ops::Range;
+
+use kopuz_plugin_sdk::warn;
+
+use crate::host::{Clip, End, Host};
+use crate::record::{Cached, EndBeats, decode, encode};
+
+const EXCERPT_SECONDS: f32 = 60.;
+/// How much of the excerpt next to the music's edge is analysed.
+const ANALYSIS_SECONDS: f64 = 45.;
+/// Downbeats kept next to the edge; the planner needs `MIX_BARS + 1`.
+const KEEP_DOWNBEATS: usize = 14;
+const SILENCE_WINDOW_SECONDS: f64 = 0.05;
+const SILENCE_DB: f32 = -50.;
+/// Confidence a tempo the track's tag confirms must reach.
+pub const CONFIRMED_MIN: f32 = 0.2;
+/// How far the analysed tempo may be from the tag, as a share.
+const TAG_TOLERANCE: f32 = 0.02;
+/// Tempos the tag may state at half or double time.
+const TAG_MULTIPLES: [f32; 3] = [0.5, 1., 2.];
+/// Each track has a head and a tail entry.
+const ENTRIES_PER_TRACK: u32 = 2;
+/// Bumped together with `record::VERSION`'s format.
+const KEY_PREFIX: &str = "v1";
+
+/// The span of samples between the first and last 50 ms window above -50 dBFS.
+fn music_span(samples: &[f32], rate: u32) -> Option<Range<usize>> {
+    let window = ((rate as f64 * SILENCE_WINDOW_SECONDS) as usize).max(1);
+    let floor = 10f32.powf(SILENCE_DB / 20.);
+    let loud = |chunk: &[f32]| {
+        let mean_square = chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32;
+        mean_square.sqrt() >= floor
+    };
+
+    let first = samples.chunks(window).position(loud)?;
+    let last = samples.chunks(window).rposition(loud)?;
+    Some(first * window..((last + 1) * window).min(samples.len()))
+}
+
+/// The downbeats nearest the music's edge in `clip`, in seconds into the track.
+fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
+    let span = music_span(&clip.samples, clip.rate)?;
+    let longest = (ANALYSIS_SECONDS * clip.rate as f64) as usize;
+    let segment = match end {
+        End::Tail => span.end.saturating_sub(longest).max(span.start)..span.end,
+        End::Head => span.start..span.end.min(span.start + longest),
+    };
+
+    let found = beat::analyze(&clip.samples[segment.clone()], clip.rate)?;
+    let origin = clip.offset + segment.start as f64 / clip.rate as f64;
+    let times: Vec<f64> = found.downbeats.iter().map(|t| origin + t).collect();
+    let kept = match end {
+        End::Tail => &times[times.len().saturating_sub(KEEP_DOWNBEATS)..],
+        End::Head => &times[..times.len().min(KEEP_DOWNBEATS)],
+    };
+
+    Some(EndBeats {
+        bpm: found.bpm,
+        confidence: found.confidence,
+        residual_ms: found.residual_ms,
+        downbeats: kept.to_vec(),
+    })
+}
+
+/// The grid at `end` of track `key`, `Ok(None)` when it has none. An `Err`
+/// means no audio was to be had yet; nothing is stored then, so a later
+/// call tries again.
+pub fn beats_at<H: Host>(
+    host: &H,
+    key: &str,
+    end: End,
+    keep: u32,
+) -> Result<Option<EndBeats>, String> {
+    let entry = format!("{KEY_PREFIX}:{}:{key}", end.name());
+    if let Ok(Some(bytes)) = host.stored(&entry) {
+        match decode(&bytes) {
+            Some(Cached::Beats(beats)) => return Ok(Some(beats)),
+            Some(Cached::Failed) => return Ok(None),
+            None => {}
+        }
+    }
+
+    let clip = host.excerpt(key, end, EXCERPT_SECONDS)?;
+    let beats = analyze_clip(&clip, end);
+    let cached = match &beats {
+        Some(beats) => Cached::Beats(beats.clone()),
+        None => Cached::Failed,
+    };
+
+    let saved = host
+        .store(&entry, &encode(&cached))
+        .and_then(|()| host.trim(keep.saturating_mul(ENTRIES_PER_TRACK)));
+    if let Err(error) = saved {
+        warn!("beatmix could not keep an analysis: {error}");
+    }
+    Ok(beats)
+}
+
+/// Whether `beats` can be trusted: a tempo the tag confirms needs little
+/// confidence, a contradicted one none is enough, and a track with no tag
+/// has to sound steady on its own.
+pub fn trusted(beats: &EndBeats, tag: Option<f32>) -> bool {
+    let Some(tag) = tag.filter(|tag| *tag > 0.) else {
+        return beats.confidence >= beat::CONFIDENT;
+    };
+
+    let confirmed = TAG_MULTIPLES.iter().any(|multiple| {
+        let expected = tag * multiple;
+        (beats.bpm - expected).abs() <= expected * TAG_TOLERANCE
+    });
+    confirmed && beats.confidence >= CONFIRMED_MIN
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+
+    use super::*;
+
+    const RATE: u32 = 11_025;
+
+    /// A kick on every beat, louder on each bar's first, and a hat between.
+    fn clicks(bpm: f32, seconds: f32, tail_silence: f32) -> Vec<f32> {
+        let total = ((seconds + tail_silence) * RATE as f32) as usize;
+        let mut out = vec![0.; total];
+        let beat = 60. / bpm;
+        let mut index = 0;
+        loop {
+            let at = (index as f32 * beat * RATE as f32) as usize;
+            if at >= (seconds * RATE as f32) as usize {
+                break;
+            }
+
+            let gain = if index % 4 == 0 { 1. } else { 0.6 };
+            for n in 0..(0.12 * RATE as f32) as usize {
+                let t = n as f32 / RATE as f32;
+                let tone = (2. * std::f32::consts::PI * (50. + 60. * (-t * 30.).exp()) * t).sin();
+                if let Some(sample) = out.get_mut(at + n) {
+                    *sample += gain * tone * (-t * 25.).exp();
+                }
+            }
+
+            let hat = at + (beat * RATE as f32 / 2.) as usize;
+            for n in 0..(0.03 * RATE as f32) as usize {
+                let noise = ((n * 7919 + 13) % 201) as f32 / 100. - 1.;
+                if let Some(sample) = out.get_mut(hat + n) {
+                    *sample += 0.2 * noise * (1. - n as f32 / (0.03 * RATE as f32));
+                }
+            }
+            index += 1;
+        }
+        out
+    }
+
+    #[derive(Default)]
+    struct Fake {
+        clip: RefCell<Option<Clip>>,
+        store: RefCell<HashMap<String, Vec<u8>>>,
+        excerpts: Cell<u32>,
+        trimmed: Cell<Option<u32>>,
+    }
+
+    impl Host for Fake {
+        fn excerpt(&self, _: &str, _: End, _: f32) -> Result<Clip, String> {
+            self.excerpts.set(self.excerpts.get() + 1);
+            let clip = self.clip.borrow();
+            let clip = clip.as_ref().ok_or("no copy yet")?;
+            Ok(Clip {
+                rate: clip.rate,
+                samples: clip.samples.clone(),
+                offset: clip.offset,
+            })
+        }
+
+        fn stored(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.store.borrow().get(key).cloned())
+        }
+
+        fn store(&self, key: &str, value: &[u8]) -> Result<(), String> {
+            self.store.borrow_mut().insert(key.into(), value.to_vec());
+            Ok(())
+        }
+
+        fn trim(&self, keep: u32) -> Result<(), String> {
+            self.trimmed.set(Some(keep));
+            Ok(())
+        }
+
+        fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
+            Ok(vec![None; keys.len()])
+        }
+    }
+
+    fn beats(bpm: f32, confidence: f32) -> EndBeats {
+        EndBeats {
+            bpm,
+            confidence,
+            residual_ms: 5.,
+            downbeats: vec![],
+        }
+    }
+
+    #[test]
+    fn silence_at_both_ends_is_trimmed() {
+        let mut samples = vec![0.; RATE as usize];
+        samples.extend(vec![0.5; 2 * RATE as usize]);
+        samples.extend(vec![0.; RATE as usize]);
+
+        let span = music_span(&samples, RATE).expect("music");
+        let window = (RATE as f64 * SILENCE_WINDOW_SECONDS) as usize;
+        assert!(span.start.abs_diff(RATE as usize) <= window);
+        assert!(span.end.abs_diff(3 * RATE as usize) <= window);
+        assert_eq!(music_span(&vec![0.001; 5 * RATE as usize], RATE), None);
+    }
+
+    #[test]
+    fn a_click_clip_is_analysed_once() {
+        let host = Fake::default();
+        host.clip.replace(Some(Clip {
+            rate: RATE,
+            samples: clicks(128., 60., 4.),
+            offset: 100.,
+        }));
+
+        let first = beats_at(&host, "t1", End::Tail, 5000)
+            .expect("audio")
+            .expect("a grid");
+        assert!((first.bpm - 128.).abs() < 2., "bpm {}", first.bpm);
+        assert!(first.downbeats.len() <= KEEP_DOWNBEATS && first.downbeats.len() > 8);
+        assert!(first.downbeats.windows(2).all(|p| p[0] < p[1]));
+
+        // The music ends 60 s into the clip, 160 s into the track.
+        let last = *first.downbeats.last().expect("downbeats");
+        assert!(last <= 160. + 1e-6 && last > 150., "last {last}");
+        assert_eq!(host.trimmed.get(), Some(10_000));
+
+        let second = beats_at(&host, "t1", End::Tail, 5000).expect("audio");
+        assert_eq!(second, Some(first));
+        assert_eq!(host.excerpts.get(), 1);
+    }
+
+    #[test]
+    fn a_head_keeps_the_first_downbeats_after_the_music_starts() {
+        let host = Fake::default();
+        let mut samples = vec![0.; 2 * RATE as usize];
+        samples.extend(clicks(128., 58., 0.));
+        host.clip.replace(Some(Clip {
+            rate: RATE,
+            samples,
+            offset: 0.,
+        }));
+
+        let grid = beats_at(&host, "t1", End::Head, 5000)
+            .expect("audio")
+            .expect("a grid");
+        assert!(grid.downbeats[0] >= 1.9, "first {}", grid.downbeats[0]);
+        assert!(grid.downbeats[0] < 2. + 60. * 4. / 128.);
+    }
+
+    #[test]
+    fn a_failed_analysis_is_stored_and_not_retried() {
+        let host = Fake::default();
+        host.clip.replace(Some(Clip {
+            rate: RATE,
+            samples: vec![0.; 30 * RATE as usize],
+            offset: 0.,
+        }));
+
+        assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
+        assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
+        assert_eq!(host.excerpts.get(), 1);
+    }
+
+    #[test]
+    fn no_audio_yet_is_not_stored() {
+        let host = Fake::default();
+        assert!(beats_at(&host, "t1", End::Head, 5000).is_err());
+        assert!(host.store.borrow().is_empty());
+    }
+
+    #[test]
+    fn an_old_version_is_analysed_again() {
+        let host = Fake::default();
+        host.clip.replace(Some(Clip {
+            rate: RATE,
+            samples: vec![0.; 30 * RATE as usize],
+            offset: 0.,
+        }));
+        host.store
+            .borrow_mut()
+            .insert("v1:head:t1".into(), vec![0, 1]);
+
+        assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
+        assert_eq!(host.excerpts.get(), 1);
+    }
+
+    #[test]
+    fn a_tag_confirms_a_tempo_at_half_or_double_time() {
+        assert!(trusted(&beats(128.5, 0.25), Some(128.)));
+        assert!(trusted(&beats(64., 0.25), Some(128.)));
+        assert!(trusted(&beats(256., 0.25), Some(128.)));
+        assert!(!trusted(&beats(128., 0.1), Some(128.)), "too unsure");
+    }
+
+    #[test]
+    fn a_contradicting_tag_rejects() {
+        assert!(!trusted(&beats(140., 0.9), Some(128.)));
+        assert!(!trusted(&beats(131., 0.9), Some(128.)));
+    }
+
+    #[test]
+    fn no_tag_needs_a_steady_tempo() {
+        assert!(trusted(&beats(128., beat::CONFIDENT), None));
+        assert!(!trusted(&beats(128., beat::CONFIDENT - 0.01), None));
+        assert!(trusted(&beats(128., 0.9), Some(0.)));
+    }
+}

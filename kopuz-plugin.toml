@@ -1,0 +1,21 @@
+id = "beatmix"
+name = "Beat mix"
+version = "0.1.0"
+api = "0.2"
+description = "Mixes into the next track on the beat, adjusting the tempo by up to 6 %."
+
+[permissions]
+library = "read"
+audio = "read"
+storage = "own"
+
+[integration]
+provides = ["transitions"]
+
+[[integration.field]]
+key = "max-analyses"
+label = "Analyses to keep"
+kind = "text"
+default = "5000"
+placeholder = "5000"
+help = "How many tracks' beat analyses are kept, so a track is analysed once. The oldest unused go first."

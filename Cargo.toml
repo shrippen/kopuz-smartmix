@@ -1,0 +1,21 @@
+[package]
+name = "kopuz-plugin-beatmix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Beat mix, a transition plugin: mixes into the next track on the beat."
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+kopuz-plugin-sdk = { path = "../sdk" }
+kopuz-beat = { path = "../../beat" }
