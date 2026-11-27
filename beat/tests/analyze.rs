@@ -1,0 +1,208 @@
+use beat::{CONFIDENT, analyze};
+
+const BPM_TOLERANCE: f32 = 0.01;
+const BEAT_TOLERANCE_S: f64 = 0.015;
+const KICK_SECONDS: f32 = 0.25;
+const HAT_SECONDS: f32 = 0.06;
+
+struct Rng(u64);
+
+impl Rng {
+    /// White noise in -1..1 (xorshift).
+    fn noise(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 40) as f32 / (1u64 << 23) as f32 - 1.0
+    }
+}
+
+/// Decaying sine with a downward pitch sweep and a 1 ms attack.
+fn add_kick(x: &mut [f32], rate: u32, at: f64, amp: f32) {
+    let start = (at * rate as f64) as usize;
+    let mut phase = 0.0f32;
+    for i in 0..(KICK_SECONDS * rate as f32) as usize {
+        let Some(s) = x.get_mut(start + i) else {
+            return;
+        };
+        let t = i as f32 / rate as f32;
+        let freq = 50.0 + 70.0 * (-t / 0.03).exp();
+        phase += std::f32::consts::TAU * freq / rate as f32;
+        *s += amp * phase.sin() * (-t / 0.08).exp() * (1.0 - (-t / 0.001).exp());
+    }
+}
+
+/// Differenced noise burst: bright, almost no bass.
+fn add_hat(x: &mut [f32], rate: u32, rng: &mut Rng, at: f64, amp: f32) {
+    let start = (at * rate as f64) as usize;
+    let mut prev = 0.0;
+    for i in 0..(HAT_SECONDS * rate as f32) as usize {
+        let Some(s) = x.get_mut(start + i) else {
+            return;
+        };
+        let t = i as f32 / rate as f32;
+        let n = rng.noise();
+        *s += amp * (n - prev) * 0.5 * (-t / 0.015).exp();
+        prev = n;
+    }
+}
+
+/// Kick on every beat (louder on beat 1 of each bar when `accent`), hat on
+/// every off-beat.
+fn track(bpm: f64, rate: u32, seconds: f64, offset: f64, accent: bool) -> Vec<f32> {
+    let mut x = vec![0.0; (seconds * rate as f64) as usize];
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let period = 60.0 / bpm;
+    let mut k = 0usize;
+    while offset + k as f64 * period < seconds {
+        let t = offset + k as f64 * period;
+        let amp = if accent && !k.is_multiple_of(4) {
+            0.5
+        } else {
+            1.0
+        };
+        add_kick(&mut x, rate, t, amp);
+        add_hat(&mut x, rate, &mut rng, t + period / 2.0, 0.4);
+        k += 1;
+    }
+    x
+}
+
+fn nearest(sorted: &[f64], t: f64) -> f64 {
+    sorted
+        .iter()
+        .map(|b| (b - t).abs())
+        .fold(f64::MAX, f64::min)
+}
+
+/// Largest distance from a true beat (inside the excerpt) to the closest
+/// reported beat.
+fn max_beat_error(found: &[f64], bpm: f64, offset: f64, seconds: f64) -> f64 {
+    let period = 60.0 / bpm;
+    (0..)
+        .map(|k| offset + k as f64 * period)
+        .take_while(|t| *t < seconds - 0.3)
+        .map(|t| nearest(found, t))
+        .fold(0.0, f64::max)
+}
+
+fn check(bpm: f64, rate: u32, seconds: f64) {
+    let x = track(bpm, rate, seconds, 0.1, false);
+    let r = analyze(&x, rate).expect("beats");
+    let err = (r.bpm as f64 - bpm).abs() / bpm;
+    let beat_err = max_beat_error(&r.beats, bpm, 0.1, seconds);
+    assert!(err < BPM_TOLERANCE as f64, "bpm {} for {bpm}", r.bpm);
+    assert!(beat_err < BEAT_TOLERANCE_S, "beat error {beat_err}");
+    assert!(r.confidence >= CONFIDENT, "confidence {}", r.confidence);
+}
+
+#[test]
+fn tempo_and_beats() {
+    for (bpm, seconds) in [(128.0, 40.0), (87.0, 45.0), (174.0, 30.0), (140.0, 35.0)] {
+        for rate in [44_100, 48_000] {
+            check(bpm, rate, seconds);
+        }
+    }
+}
+
+#[test]
+fn downbeats_hit_accents() {
+    let (bpm, rate, seconds) = (128.0, 44_100, 40.0);
+    let x = track(bpm, rate, seconds, 0.1, true);
+    let r = analyze(&x, rate).expect("beats");
+    let bar = 4.0 * 60.0 / bpm;
+    assert!(r.downbeats.len() >= 15, "{} downbeats", r.downbeats.len());
+    for d in &r.downbeats {
+        let off = (d - 0.1).rem_euclid(bar);
+        let err = off.min(bar - off);
+        assert!(err < BEAT_TOLERANCE_S, "downbeat {d} off by {err}");
+    }
+}
+
+#[test]
+fn mid_beat_start() {
+    let (bpm, rate, seconds, offset) = (120.0, 44_100, 30.0, 0.37);
+    let x = track(bpm, rate, seconds, offset, false);
+    let r = analyze(&x, rate).expect("beats");
+    let err = max_beat_error(&r.beats, bpm, offset, seconds);
+    assert!(err < BEAT_TOLERANCE_S);
+}
+
+#[test]
+fn silence_is_none() {
+    assert!(analyze(&vec![0.0; 44_100 * 30], 44_100).is_none());
+}
+
+#[test]
+fn short_is_none() {
+    let x = track(128.0, 44_100, 5.0, 0.0, false);
+    assert!(analyze(&x, 44_100).is_none());
+}
+
+#[test]
+fn noise_is_not_confident() {
+    let mut rng = Rng(12345);
+    let x: Vec<f32> = (0..44_100 * 40).map(|_| rng.noise() * 0.3).collect();
+    let conf = analyze(&x, 44_100).map_or(0.0, |r| r.confidence);
+    assert!(conf < CONFIDENT);
+}
+
+#[test]
+fn octave_is_kept() {
+    for (bpm, rate) in [
+        (87.0, 44_100),
+        (174.0, 44_100),
+        (87.0, 48_000),
+        (174.0, 48_000),
+    ] {
+        let x = track(bpm, rate, 40.0, 0.0, false);
+        let r = analyze(&x, rate).expect("beats");
+        assert!(
+            (r.bpm as f64 - bpm).abs() / bpm < 0.01,
+            "{bpm} -> {}",
+            r.bpm
+        );
+    }
+}
+
+/// Tresillo kicks (3+3+2 sixteenths, twice per bar) with hats on the eighths
+/// and a snare-like burst on beats 2 and 4. The kick spacing of 1.5 beats
+/// invites a 3:2 tempo error.
+fn syncopated(bpm: f64, rate: u32, seconds: f64) -> Vec<f32> {
+    const KICKS: [usize; 6] = [0, 3, 6, 8, 11, 14];
+    const SNARES: [usize; 2] = [4, 12];
+    let mut x = vec![0.0; (seconds * rate as f64) as usize];
+    let mut rng = Rng(777);
+    let sixteenth = 60.0 / bpm / 4.0;
+    let mut bar = 0.0;
+    while bar < seconds {
+        for step in 0..16 {
+            let t = bar + step as f64 * sixteenth;
+            if KICKS.contains(&step) {
+                add_kick(&mut x, rate, t, 1.0);
+            }
+            if SNARES.contains(&step) {
+                add_hat(&mut x, rate, &mut rng, t, 1.5);
+            }
+            if step % 2 == 0 {
+                add_hat(&mut x, rate, &mut rng, t, 0.3);
+            }
+        }
+        bar += 16.0 * sixteenth;
+    }
+    x
+}
+
+#[test]
+fn three_two_is_not_confident() {
+    let bpm = 121.0;
+    let x = syncopated(bpm, 44_100, 45.0);
+    let r = analyze(&x, 44_100).expect("beats");
+    let right = (r.bpm as f64 - bpm).abs() / bpm < BPM_TOLERANCE as f64;
+    assert!(
+        right || r.confidence < CONFIDENT,
+        "bpm {} confidence {}",
+        r.bpm,
+        r.confidence
+    );
+}
