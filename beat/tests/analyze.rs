@@ -412,3 +412,50 @@ fn break_never_confidently_off() {
         played.len()
     );
 }
+
+/// Kick on every beat with the given amplitude per bar position, hat on
+/// every off-beat.
+fn metered(bpm: f64, rate: u32, seconds: f64, bar: &[f32]) -> Vec<f32> {
+    let mut x = vec![0.0; (seconds * rate as f64) as usize];
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let period = 60.0 / bpm;
+    let mut k = 0usize;
+    while 0.1 + k as f64 * period < seconds {
+        let t = 0.1 + k as f64 * period;
+        add_kick(&mut x, rate, t, bar[k % bar.len()]);
+        add_hat(&mut x, rate, &mut rng, t + period / 2.0, 0.4);
+        k += 1;
+    }
+    x
+}
+
+/// Four-beat bars must not be claimed for music in another meter.
+fn assert_no_bars(bar: &[f32]) {
+    let x = metered(100.0, 44_100, 45.0, bar);
+    let r = analyze(&x, 44_100).expect("beats");
+    assert!(
+        r.confidence < CONFIDENT || r.downbeats.is_empty(),
+        "{}-beat bars: confidence {}, {} downbeats",
+        bar.len(),
+        r.confidence,
+        r.downbeats.len()
+    );
+}
+
+#[test]
+fn five_four_is_not_four_bars() {
+    assert_no_bars(&[1.0, 0.0, 0.6, 0.0, 0.6]);
+}
+
+#[test]
+fn waltz_is_not_four_bars() {
+    assert_no_bars(&[1.0, 0.1, 0.1]);
+}
+
+#[test]
+fn four_four_groove_keeps_bars() {
+    let x = metered(100.0, 44_100, 45.0, &[1.0, 0.1, 0.5, 0.1]);
+    let r = analyze(&x, 44_100).expect("beats");
+    assert!(r.confidence >= CONFIDENT, "confidence {}", r.confidence);
+    assert!(r.downbeats.len() >= 15, "{} downbeats", r.downbeats.len());
+}

@@ -4,10 +4,11 @@
 //! ```text
 //! pcm -> decimate -> bass + broadband log-energy flux (onset envelope)
 //!     -> autocorrelation (tempo) -> pulse-train fit (beat grid)
-//!     -> bass accent per bar phase (downbeats)
+//!     -> bass accent per bar phase (downbeats, only for 4/4)
 //! ```
 
 mod envelope;
+mod meter;
 mod peaks;
 mod quality;
 mod tempo;
@@ -21,6 +22,8 @@ const MIN_BEATS: usize = 4;
 const BEATS_PER_BAR: usize = 4;
 /// Accent lookup window around a beat, as a share of the period.
 const ACCENT_SHARE: f64 = 0.1;
+/// Confidence factor for music that is not in 4/4.
+const OFF_METER: f32 = 0.3;
 /// `Beats::confidence` at or above this is a steady tempo.
 pub const CONFIDENT: f32 = 0.5;
 
@@ -55,18 +58,23 @@ pub fn analyze(mono: &[f32], rate: u32) -> Option<Beats> {
     let frame_s = env.hop as f64 / env.sample_rate as f64;
     let beats: Vec<f64> = frames.iter().map(|f| f * frame_s).collect();
     let residual_ms = quality::residual_ms(&beats);
-    let confidence = tempo.confidence
+    let mut confidence = tempo.confidence
         * quality::onset_share(&env.onset, &frames)
         * quality::steadiness(residual_ms)
         * quality::continuity(&beats);
 
-    let start = bar_start(&env.bass, &frames, tempo.period as f64);
-    let downbeats = beats
-        .iter()
-        .skip(start)
-        .step_by(BEATS_PER_BAR)
-        .copied()
-        .collect();
+    let mut downbeats = Vec::new();
+    if meter::is_four(&env.onset, &frames) {
+        let start = bar_start(&accents(&env.bass, &frames, tempo.period as f64));
+        downbeats = beats
+            .iter()
+            .skip(start)
+            .step_by(BEATS_PER_BAR)
+            .copied()
+            .collect();
+    } else {
+        confidence *= OFF_METER;
+    }
 
     Some(Beats {
         bpm: quality::bpm(&beats),
@@ -77,18 +85,24 @@ pub fn analyze(mono: &[f32], rate: u32) -> Option<Beats> {
     })
 }
 
+/// Bass onset strength at each tracked beat; 0 where there is no onset.
+fn accents(bass: &[f32], frames: &[f64], period: f64) -> Vec<f32> {
+    let half = (period * ACCENT_SHARE).max(2.0);
+    frames
+        .iter()
+        .map(|&f| peaks::peak_near(bass, f, half).map_or(0.0, |(_, v)| v))
+        .collect()
+}
+
 /// Index (0..4) of the first downbeat: the bar phase whose beats carry the
 /// most bass onset energy on average.
-fn bar_start(bass: &[f32], frames: &[f64], period: f64) -> usize {
-    let half = (period * ACCENT_SHARE).max(2.0);
+fn bar_start(accents: &[f32]) -> usize {
     let mut sums = [0.0f32; BEATS_PER_BAR];
     let mut counts = [0u32; BEATS_PER_BAR];
 
-    for (k, &f) in frames.iter().enumerate() {
-        if let Some((_, v)) = peaks::peak_near(bass, f, half) {
-            sums[k % BEATS_PER_BAR] += v;
-            counts[k % BEATS_PER_BAR] += 1;
-        }
+    for (k, &v) in accents.iter().enumerate() {
+        sums[k % BEATS_PER_BAR] += v;
+        counts[k % BEATS_PER_BAR] += 1;
     }
 
     let mean = |p: usize| sums[p] / counts[p].max(1) as f32;
