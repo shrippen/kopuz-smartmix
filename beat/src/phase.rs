@@ -24,8 +24,9 @@ pub(crate) struct Grid {
     pub offset: f64,
 }
 
-/// The grid and the share (0..=1) of its beats that land on a real onset.
-pub(crate) fn fit(env: &[f32], coarse_period: f64) -> (Grid, f32) {
+/// The grid, the share (0..=1) of its beats that land on a real onset, and
+/// the RMS distance in frames of those onsets from the grid.
+pub(crate) fn fit(env: &[f32], coarse_period: f64) -> (Grid, f32, f32) {
     let smooth = smooth(env);
     let mut grid = comb(&smooth, coarse_period);
     let comb_period = grid.period;
@@ -41,7 +42,30 @@ pub(crate) fn fit(env: &[f32], coarse_period: f64) -> (Grid, f32) {
     }
     grid.offset = grid.offset.rem_euclid(grid.period);
     let share = onset_share(env, &grid);
-    (grid, share)
+    let residual = residual(env, &grid);
+    (grid, share, residual)
+}
+
+/// RMS distance in frames between each beat and the closest onset peak.
+/// A steady tempo gives a few milliseconds; a wandering one, tens.
+fn residual(env: &[f32], grid: &Grid) -> f32 {
+    let mean = env.iter().sum::<f32>() / env.len().max(1) as f32;
+    let half = (grid.period * SNAP_SHARE).max(2.0);
+    let mut sum = 0.0;
+    let mut count = 0;
+    let mut t = grid.offset;
+    while t < (env.len() - 2) as f64 {
+        let snapped = nearest_peak(env, t, half, ONSET_MIN * mean);
+        if let Some((pos, _)) = snapped {
+            sum += (pos - t).powi(2);
+            count += 1;
+        }
+        t += grid.period;
+    }
+    if count == 0 {
+        return f32::MAX;
+    }
+    (sum / count as f64).sqrt() as f32
 }
 
 /// Share of beats with an envelope peak of at least `ONSET_MIN` times the
@@ -71,6 +95,23 @@ pub(crate) fn peak_near(env: &[f32], at: f64, half: f64) -> Option<(f64, f32)> {
     }
 
     let i = (lo..=hi).max_by(|&a, &b| env[a].total_cmp(&env[b]))?;
+    let (a, b, c) = (env[i - 1], env[i], env[i + 1]);
+    let denom = a - 2.0 * b + c;
+    let shift = if denom < 0.0 {
+        0.5 * (a - c) / denom
+    } else {
+        0.0
+    };
+    Some((i as f64 + shift as f64, b))
+}
+
+/// Local maximum above `min` closest to `at`, within `half` frames.
+fn nearest_peak(env: &[f32], at: f64, half: f64, min: f32) -> Option<(f64, f32)> {
+    let lo = (at - half).ceil().max(1.0) as usize;
+    let hi = ((at + half).floor() as usize).min(env.len().saturating_sub(2));
+    let i = (lo..=hi)
+        .filter(|&i| env[i] >= min && env[i] >= env[i - 1] && env[i] > env[i + 1])
+        .min_by(|&a, &b| (a as f64 - at).abs().total_cmp(&(b as f64 - at).abs()))?;
     let (a, b, c) = (env[i - 1], env[i], env[i + 1]);
     let denom = a - 2.0 * b + c;
     let shift = if denom < 0.0 {

@@ -1,6 +1,6 @@
 use beat::{CONFIDENT, analyze};
 
-const BPM_TOLERANCE: f32 = 0.01;
+const BPM_TOLERANCE: f32 = 0.001;
 const BEAT_TOLERANCE_S: f64 = 0.015;
 const KICK_SECONDS: f32 = 0.25;
 const HAT_SECONDS: f32 = 0.06;
@@ -158,7 +158,7 @@ fn octave_is_kept() {
         let x = track(bpm, rate, 40.0, 0.0, false);
         let r = analyze(&x, rate).expect("beats");
         assert!(
-            (r.bpm as f64 - bpm).abs() / bpm < 0.01,
+            (r.bpm as f64 - bpm).abs() / bpm < BPM_TOLERANCE as f64,
             "{bpm} -> {}",
             r.bpm
         );
@@ -296,4 +296,59 @@ fn syncopated_never_confidently_wrong() {
             );
         }
     }
+}
+
+/// Kick at each time, hat halfway to the next kick.
+fn timed(times: &[f64], rate: u32, seconds: f64) -> Vec<f32> {
+    let mut x = vec![0.0; (seconds * rate as f64) as usize];
+    let mut rng = Rng(99);
+    for w in times.windows(2) {
+        add_kick(&mut x, rate, w[0], 1.0);
+        add_hat(&mut x, rate, &mut rng, (w[0] + w[1]) / 2.0, 0.4);
+    }
+    x
+}
+
+#[test]
+fn drifting_tempo_is_not_confident() {
+    const DRIFT: f64 = 0.015;
+    const SECONDS: f64 = 45.0;
+    let bpm = 128.0;
+    let beats = (SECONDS * bpm / 60.0) as usize;
+    let mut times = Vec::new();
+    let mut t = 0.1;
+    for k in 0..beats {
+        times.push(t);
+        // Tempo ramps linearly by DRIFT over the excerpt, as a live drummer's.
+        t += 60.0 / bpm / (1.0 + DRIFT * (k as f64 / beats as f64 - 0.5));
+    }
+    let x = timed(&times, 44_100, SECONDS);
+    let r = analyze(&x, 44_100).expect("beats");
+    assert!(
+        r.confidence < CONFIDENT,
+        "confidence {} residual {} ms",
+        r.confidence,
+        r.residual_ms
+    );
+}
+
+#[test]
+fn jitter_stays_confident() {
+    const JITTER_S: f64 = 0.003;
+    const SECONDS: f64 = 45.0;
+    let bpm = 128.0;
+    let mut rng = Rng(5);
+    let times: Vec<f64> = (0..)
+        .map(|k| 0.1 + k as f64 * 60.0 / bpm)
+        .take_while(|t| *t < SECONDS)
+        .map(|t| t + JITTER_S * rng.noise() as f64)
+        .collect();
+    let x = timed(&times, 44_100, SECONDS);
+    let r = analyze(&x, 44_100).expect("beats");
+    assert!(r.confidence >= CONFIDENT, "confidence {}", r.confidence);
+    assert!(
+        (r.bpm as f64 - bpm).abs() / bpm < BPM_TOLERANCE as f64,
+        "bpm {}",
+        r.bpm
+    );
 }

@@ -17,6 +17,10 @@ const MIN_SECONDS: f32 = 8.0;
 const BEATS_PER_BAR: usize = 4;
 /// Accent lookup window around a beat, as a share of the period.
 const ACCENT_SHARE: f64 = 0.1;
+/// Residual (ms) up to which the grid counts as exact, and from which it is
+/// useless; confidence falls linearly in between.
+const STEADY_MS: f32 = 8.0;
+const UNSTEADY_MS: f32 = 20.0;
 /// `Beats::confidence` at or above this is a steady tempo.
 pub const CONFIDENT: f32 = 0.5;
 
@@ -25,6 +29,8 @@ pub struct Beats {
     pub bpm: f32,
     /// 0..=1, how clearly the excerpt has one steady tempo.
     pub confidence: f32,
+    /// RMS distance of the music's onsets from the grid, in milliseconds.
+    pub residual_ms: f32,
     /// Beat times in seconds from the excerpt's first sample, ascending.
     pub beats: Vec<f64>,
     /// The subset of `beats` that start a 4-beat bar.
@@ -39,10 +45,11 @@ pub fn analyze(mono: &[f32], rate: u32) -> Option<Beats> {
 
     let env = envelope::compute(mono, rate)?;
     let tempo = tempo::estimate(&env.onset, env.rate)?;
-    let (grid, share) = phase::fit(&env.onset, tempo.period as f64);
+    let (grid, share, residual) = phase::fit(&env.onset, tempo.period as f64);
 
     let frame_s = env.hop as f64 / env.sample_rate as f64;
     let period_s = grid.period * frame_s;
+    let residual_ms = (residual as f64 * frame_s * 1000.0) as f32;
     let duration = mono.len() as f64 / rate as f64;
     let count = ((duration - grid.offset * frame_s) / period_s)
         .ceil()
@@ -65,7 +72,8 @@ pub fn analyze(mono: &[f32], rate: u32) -> Option<Beats> {
 
     Some(Beats {
         bpm: (60.0 / period_s) as f32,
-        confidence: tempo.confidence * share,
+        confidence: tempo.confidence * share * steadiness(residual_ms),
+        residual_ms,
         beats,
         downbeats,
     })
@@ -93,4 +101,9 @@ fn bar_start(bass: &[f32], grid: &phase::Grid) -> usize {
     (0..BEATS_PER_BAR)
         .max_by(|&a, &b| mean(a).total_cmp(&mean(b)))
         .unwrap_or(0)
+}
+
+/// 1 at `STEADY_MS` or less, 0 at `UNSTEADY_MS` or more.
+fn steadiness(residual_ms: f32) -> f32 {
+    ((UNSTEADY_MS - residual_ms) / (UNSTEADY_MS - STEADY_MS)).clamp(0.0, 1.0)
 }
