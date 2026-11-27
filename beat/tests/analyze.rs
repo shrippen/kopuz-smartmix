@@ -206,3 +206,94 @@ fn three_two_is_not_confident() {
         r.confidence
     );
 }
+
+const STARTS_S: [f64; 3] = [0.0, 0.05, 0.37];
+const RATES: [u32; 2] = [44_100, 48_000];
+
+/// Funk-like bar of 16 steps: kick and snare steps, plus quiet ghost snares,
+/// hats on every sixteenth (louder on the eighths).
+struct Groove {
+    kicks: &'static [usize],
+    snares: &'static [usize],
+    ghosts: &'static [usize],
+}
+
+const GROOVES: [Groove; 3] = [
+    Groove {
+        kicks: &[0, 4, 6, 8, 10, 13],
+        snares: &[4, 12],
+        ghosts: &[7, 9, 15],
+    },
+    Groove {
+        kicks: &[0, 4, 5, 8, 11, 12],
+        snares: &[4, 12],
+        ghosts: &[1, 6, 14],
+    },
+    Groove {
+        kicks: &[0, 4, 7, 8, 10],
+        snares: &[4, 12, 15],
+        ghosts: &[2, 8, 13],
+    },
+];
+
+fn funk(g: &Groove, bpm: f64, rate: u32, start: f64) -> Vec<f32> {
+    const SECONDS: f64 = 40.0;
+    let mut x = vec![0.0; (SECONDS * rate as f64) as usize];
+    let mut rng = Rng(4242);
+    let sixteenth = 60.0 / bpm / 4.0;
+    let mut bar = 0.0;
+    while bar < SECONDS {
+        for step in 0..16 {
+            let t = bar + step as f64 * sixteenth;
+            if g.kicks.contains(&step) {
+                add_kick(&mut x, rate, t, 1.0);
+            }
+            if g.snares.contains(&step) {
+                add_hat(&mut x, rate, &mut rng, t, 1.5);
+            }
+            if g.ghosts.contains(&step) {
+                add_hat(&mut x, rate, &mut rng, t, 0.6);
+            }
+            add_hat(&mut x, rate, &mut rng, t, [0.6, 0.15, 0.3, 0.15][step % 4]);
+        }
+        bar += 16.0 * sixteenth;
+    }
+    x.drain(..(start * rate as f64) as usize);
+    x
+}
+
+#[test]
+fn syncopated_never_confidently_wrong() {
+    for bpm in [147.0, 121.0, 100.0] {
+        for (gi, g) in GROOVES.iter().enumerate() {
+            let mut confident: Vec<f32> = Vec::new();
+            for rate in RATES {
+                for start in STARTS_S {
+                    let x = funk(g, bpm, rate, start);
+                    let r = analyze(&x, rate).expect("beats");
+                    // Octaves are a judgement call, not drift; only others count.
+                    let wrong = [0.5, 1.0, 2.0].iter().all(|m| {
+                        (r.bpm as f64 - bpm * m).abs() / (bpm * m) >= BPM_TOLERANCE as f64
+                    });
+                    assert!(
+                        !wrong || r.confidence < CONFIDENT,
+                        "{bpm} groove {gi} {rate} Hz start {start}: bpm {} confidence {}",
+                        r.bpm,
+                        r.confidence
+                    );
+                    if r.confidence >= CONFIDENT {
+                        confident.push(r.bpm);
+                    }
+                }
+            }
+
+            // Stable: confident results of one groove agree across rates and starts.
+            let lo = confident.iter().copied().fold(f32::MAX, f32::min);
+            let hi = confident.iter().copied().fold(f32::MIN, f32::max);
+            assert!(
+                confident.is_empty() || (hi - lo) / lo < BPM_TOLERANCE,
+                "{bpm} groove {gi}: confident bpm from {lo} to {hi}"
+            );
+        }
+    }
+}

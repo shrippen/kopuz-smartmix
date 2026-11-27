@@ -14,9 +14,12 @@ const CONFIDENCE_SCALE: f32 = 0.3;
 const OCTAVE_RATIO: f32 = 0.9;
 /// A rival tempo (not an octave of the pick) scoring this share of the pick
 /// makes the result ambiguous, e.g. 3:2.
-const AMBIGUITY_RATIO: f32 = 0.85;
+const AMBIGUITY_RATIO: f32 = 0.8;
 /// Confidence ceiling when ambiguous; stays under `crate::CONFIDENT`.
 const AMBIGUOUS_CONFIDENCE: f32 = 0.4;
+/// Search band and step of `refine`, relative.
+const REFINE_SPAN: f32 = 0.03;
+const REFINE_STEP: f32 = 0.001;
 /// Multiples of a lag that add to its score.
 const HARMONICS: usize = 3;
 const FAMILY_TOLERANCE: f32 = 0.08;
@@ -66,7 +69,7 @@ pub(crate) fn estimate(env: &[f32], rate: f32) -> Option<Tempo> {
     }
 
     Some(Tempo {
-        period: parabolic(&acf, best),
+        period: refine(&acf, parabolic(&acf, best)),
         confidence,
     })
 }
@@ -126,6 +129,24 @@ fn same_family(lag: usize, best: usize) -> bool {
     [0.5, 1.0, 2.0]
         .iter()
         .any(|r| (ratio / r - 1.0).abs() < FAMILY_TOLERANCE)
+}
+
+/// Fractional period near `period` whose multiples best fit the
+/// autocorrelation; the 2x and 3x peaks pin a fractional lag more tightly than
+/// the first peak does.
+fn refine(acf: &[f32], period: f32) -> f32 {
+    let steps = (REFINE_SPAN / REFINE_STEP) as i32;
+    let at = |lag: f32| {
+        let i = lag.floor() as usize;
+        let frac = lag - i as f32;
+        acf[i] * (1.0 - frac) + acf[i + 1] * frac
+    };
+    let total = |p: f32| (1..=HARMONICS).map(|m| at(m as f32 * p)).sum::<f32>();
+
+    (-steps..=steps)
+        .map(|s| period * (1.0 + s as f32 * REFINE_STEP))
+        .max_by(|&a, &b| total(a).total_cmp(&total(b)))
+        .unwrap_or(period)
 }
 
 /// Sub-frame peak position from the neighbours of `lag`.

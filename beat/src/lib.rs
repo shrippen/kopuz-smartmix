@@ -39,7 +39,7 @@ pub fn analyze(mono: &[f32], rate: u32) -> Option<Beats> {
 
     let env = envelope::compute(mono, rate)?;
     let tempo = tempo::estimate(&env.onset, env.rate)?;
-    let grid = phase::fit(&env.onset, tempo.period as f64);
+    let (grid, share) = phase::fit(&env.onset, tempo.period as f64);
 
     let frame_s = env.hop as f64 / env.sample_rate as f64;
     let period_s = grid.period * frame_s;
@@ -65,7 +65,7 @@ pub fn analyze(mono: &[f32], rate: u32) -> Option<Beats> {
 
     Some(Beats {
         bpm: (60.0 / period_s) as f32,
-        confidence: tempo.confidence,
+        confidence: tempo.confidence * share,
         beats,
         downbeats,
     })

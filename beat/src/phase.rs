@@ -12,6 +12,10 @@ const SNAP_SHARE: f64 = 0.1;
 /// Snapped peaks weaker than this share of the mean beat strength are ignored.
 const SNAP_MIN: f32 = 0.3;
 const MIN_SNAPPED: usize = 4;
+/// Largest relative move of the fitted period away from the comb period.
+const FIT_BAND: f64 = 0.01;
+/// A beat counts as on an onset above this multiple of the envelope mean.
+const ONSET_MIN: f32 = 1.0;
 const FIT_PASSES: usize = 2;
 
 /// Beat `k` sits at `offset + k * period` frames; `offset` is in `0..period`.
@@ -20,17 +24,42 @@ pub(crate) struct Grid {
     pub offset: f64,
 }
 
-pub(crate) fn fit(env: &[f32], coarse_period: f64) -> Grid {
+/// The grid and the share (0..=1) of its beats that land on a real onset.
+pub(crate) fn fit(env: &[f32], coarse_period: f64) -> (Grid, f32) {
     let smooth = smooth(env);
     let mut grid = comb(&smooth, coarse_period);
+    let comb_period = grid.period;
     for _ in 0..FIT_PASSES {
-        match snap_fit(env, &grid) {
-            Some(g) => grid = g,
-            None => break,
+        // A fit that wanders off the comb period snapped to off-beat peaks.
+        let Some(g) = snap_fit(env, &grid) else {
+            break;
+        };
+        if (g.period / comb_period - 1.0).abs() > FIT_BAND {
+            break;
         }
+        grid = g;
     }
     grid.offset = grid.offset.rem_euclid(grid.period);
-    grid
+    let share = onset_share(env, &grid);
+    (grid, share)
+}
+
+/// Share of beats with an envelope peak of at least `ONSET_MIN` times the
+/// envelope mean nearby; a grid off the music scores low.
+fn onset_share(env: &[f32], grid: &Grid) -> f32 {
+    let mean = env.iter().sum::<f32>() / env.len().max(1) as f32;
+    let half = (grid.period * SNAP_SHARE).max(2.0);
+    let mut hits = 0;
+    let mut count = 0;
+    let mut t = grid.offset;
+    while t < (env.len() - 2) as f64 {
+        count += 1;
+        if peak_near(env, t, half).is_some_and(|(_, v)| v >= ONSET_MIN * mean) {
+            hits += 1;
+        }
+        t += grid.period;
+    }
+    hits as f32 / count.max(1) as f32
 }
 
 /// Strongest envelope value within `half` frames of `at`, with its position.
