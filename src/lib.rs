@@ -6,6 +6,7 @@ mod host;
 mod plan;
 mod record;
 
+use kopuz_plugin_sdk::info;
 use kopuz_plugin_sdk::integration::{Integration, Settings, Song, TransitionPlan};
 
 use analysis::{beats_at, trusted};
@@ -25,10 +26,13 @@ fn transition_with<H: Host>(
     outgoing: &Song,
     incoming: &Song,
 ) -> Result<Option<TransitionPlan>, String> {
+    // Each way out says why, so a transition that only crossfades can be told apart.
     let Some(tail) = beats_at(host, &outgoing.key, End::Tail, keep)? else {
+        info!("beatmix: no steady beat at the end of {}", outgoing.title);
         return Ok(None);
     };
     let Some(head) = beats_at(host, &incoming.key, End::Head, keep)? else {
+        info!("beatmix: no steady beat at the start of {}", incoming.title);
         return Ok(None);
     };
 
@@ -36,10 +40,32 @@ fn transition_with<H: Host>(
     let tags = host.tempos(&keys)?;
     let tag = |index: usize| tags.get(index).copied().flatten();
     if !trusted(&tail, tag(0)) || !trusted(&head, tag(1)) {
+        info!(
+            "beatmix: not sure of the beat: {} {:.1} BPM ({:.2}, tag {:?}), {} {:.1} BPM ({:.2}, tag {:?})",
+            outgoing.title,
+            tail.bpm,
+            tail.confidence,
+            tag(0),
+            incoming.title,
+            head.bpm,
+            head.confidence,
+            tag(1),
+        );
         return Ok(None);
     }
 
-    Ok(plan::plan(&tail.downbeats, &head.downbeats))
+    let plan = plan::plan(&tail.downbeats, &head.downbeats);
+    match &plan {
+        Some(plan) => info!(
+            "beatmix: mixing {} ({:.1} BPM) into {} ({:.1} BPM) from {:.1} s",
+            outgoing.title, tail.bpm, incoming.title, head.bpm, plan.start
+        ),
+        None => info!(
+            "beatmix: {} ({:.1} BPM) and {} ({:.1} BPM) do not line up within the tempo limits",
+            outgoing.title, tail.bpm, incoming.title, head.bpm
+        ),
+    }
+    Ok(plan)
 }
 
 impl Integration for BeatMix {
@@ -55,7 +81,13 @@ impl Integration for BeatMix {
     /// An audio error means the track has no copy on disk yet: no plan, and
     /// the daemon crossfades as usual.
     fn transition(&self, outgoing: Song, incoming: Song) -> Result<Option<TransitionPlan>, String> {
-        Ok(transition_with(&Wasm, self.keep, &outgoing, &incoming).unwrap_or(None))
+        match transition_with(&Wasm, self.keep, &outgoing, &incoming) {
+            Ok(plan) => Ok(plan),
+            Err(error) => {
+                info!("beatmix: no plan for {}: {error}", incoming.title);
+                Ok(None)
+            }
+        }
     }
 }
 
