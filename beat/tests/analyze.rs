@@ -309,46 +309,106 @@ fn timed(times: &[f64], rate: u32, seconds: f64) -> Vec<f32> {
     x
 }
 
-#[test]
-fn drifting_tempo_is_not_confident() {
-    const DRIFT: f64 = 0.015;
-    const SECONDS: f64 = 45.0;
-    let bpm = 128.0;
-    let beats = (SECONDS * bpm / 60.0) as usize;
+const TRACK_SECONDS: f64 = 45.0;
+const TRACK_RATE: u32 = 44_100;
+const TRACK_TOLERANCE_S: f64 = 0.010;
+
+/// Beat times from a tempo curve: `bpm_at(k)` gives the tempo of beat `k`.
+fn beat_times(start: f64, bpm_at: impl Fn(usize, f64) -> f64) -> Vec<f64> {
     let mut times = Vec::new();
-    let mut t = 0.1;
-    for k in 0..beats {
+    let mut t = start;
+    while t < TRACK_SECONDS {
         times.push(t);
-        // Tempo ramps linearly by DRIFT over the excerpt, as a live drummer's.
-        t += 60.0 / bpm / (1.0 + DRIFT * (k as f64 / beats as f64 - 0.5));
+        t += 60.0 / bpm_at(times.len() - 1, t);
     }
-    let x = timed(&times, 44_100, SECONDS);
-    let r = analyze(&x, 44_100).expect("beats");
-    assert!(
-        r.confidence < CONFIDENT,
-        "confidence {} residual {} ms",
-        r.confidence,
-        r.residual_ms
-    );
+    times
+}
+
+/// Largest distance from a true beat (0.5 s away from the edges) to the
+/// nearest tracked beat.
+fn worst(found: &[f64], truth: &[f64]) -> f64 {
+    truth
+        .iter()
+        .filter(|t| **t > 0.5 && **t < TRACK_SECONDS - 0.5)
+        .map(|t| nearest(found, *t))
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn drifting_tempo_is_tracked() {
+    const DRIFT: f64 = 0.015;
+    let truth = beat_times(0.1, |_, t| {
+        128.0 * (1.0 + DRIFT * (t / TRACK_SECONDS - 0.5))
+    });
+    let x = timed(&truth, TRACK_RATE, TRACK_SECONDS);
+    let r = analyze(&x, TRACK_RATE).expect("beats");
+    let err = worst(&r.beats, &truth);
+    assert!(r.confidence >= CONFIDENT, "confidence {}", r.confidence);
+    assert!(err < TRACK_TOLERANCE_S, "worst beat error {err}");
+}
+
+#[test]
+fn tempo_step_is_tracked() {
+    let truth = beat_times(0.1, |_, t| if t < 20.0 { 120.0 } else { 123.0 });
+    let x = timed(&truth, TRACK_RATE, TRACK_SECONDS);
+    let r = analyze(&x, TRACK_RATE).expect("beats");
+    let err = worst(&r.beats, &truth);
+    assert!(err < TRACK_TOLERANCE_S, "worst beat error {err}");
+    assert!(r.confidence >= CONFIDENT, "confidence {}", r.confidence);
 }
 
 #[test]
 fn jitter_stays_confident() {
     const JITTER_S: f64 = 0.003;
-    const SECONDS: f64 = 45.0;
+    const JITTER_TOLERANCE_S: f64 = 0.006;
     let bpm = 128.0;
     let mut rng = Rng(5);
-    let times: Vec<f64> = (0..)
-        .map(|k| 0.1 + k as f64 * 60.0 / bpm)
-        .take_while(|t| *t < SECONDS)
+    let steady = beat_times(0.1, |_, _| bpm);
+    let truth: Vec<f64> = steady
+        .iter()
         .map(|t| t + JITTER_S * rng.noise() as f64)
         .collect();
-    let x = timed(&times, 44_100, SECONDS);
-    let r = analyze(&x, 44_100).expect("beats");
+    let x = timed(&truth, TRACK_RATE, TRACK_SECONDS);
+    let r = analyze(&x, TRACK_RATE).expect("beats");
+    let err = worst(&r.beats, &truth);
     assert!(r.confidence >= CONFIDENT, "confidence {}", r.confidence);
+    assert!(err < JITTER_TOLERANCE_S, "worst beat error {err}");
     assert!(
         (r.bpm as f64 - bpm).abs() / bpm < BPM_TOLERANCE as f64,
         "bpm {}",
         r.bpm
+    );
+}
+
+#[test]
+fn break_never_confidently_off() {
+    const BREAK_TOLERANCE_S: f64 = 0.020;
+    const BREAK_BEATS: std::ops::Range<usize> = 40..56;
+    let truth = beat_times(0.1, |_, _| 128.0);
+    let played: Vec<f64> = truth
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !BREAK_BEATS.contains(k))
+        .map(|(_, t)| *t)
+        .collect();
+    let mut x = timed(&truth, TRACK_RATE, TRACK_SECONDS);
+    // Replace the break by a soft pad: sound, but no onsets.
+    let (from, to) = (truth[BREAK_BEATS.start], truth[BREAK_BEATS.end]);
+    let (a, b) = (
+        (from * TRACK_RATE as f64) as usize,
+        (to * TRACK_RATE as f64) as usize,
+    );
+    x[a..b].fill(0.0);
+    for (i, s) in x[a..b].iter_mut().enumerate() {
+        let t = i as f32 / TRACK_RATE as f32;
+        *s = 0.2 * (std::f32::consts::TAU * 220.0 * t).sin();
+    }
+    let r = analyze(&x, TRACK_RATE).expect("beats");
+    let err = worst(&r.beats, &truth);
+    assert!(
+        err < BREAK_TOLERANCE_S || r.confidence < CONFIDENT,
+        "worst beat error {err}, confidence {}, played {}",
+        r.confidence,
+        played.len()
     );
 }
