@@ -19,6 +19,7 @@
 
 use kopuz_plugin_sdk::integration::{Bands, DeckCurves, TransitionPlan};
 
+use crate::grid;
 use crate::phrase;
 use crate::record::EndBeats;
 use crate::style::{HighSwap, Style};
@@ -185,10 +186,11 @@ pub struct Planned {
 
 /// The plan for mixing out of A's tail into B's head, or `None`.
 pub fn plan(a: &EndBeats, b: &EndBeats, style: &Style) -> Option<Planned> {
-    let entry = entry(&b.downbeats)?;
+    let (a_bars, b_bars) = (grid::steady(a), grid::steady(b));
+    let entry = entry(&b_bars)?;
     for bars in phrase::lengths(a, b, entry.bar, style) {
         for m in phrase::starts(a, bars, style.phrases) {
-            let Some(mix) = align(&a.downbeats, &b.downbeats, m, bars, &entry) else {
+            let Some(mix) = align(&a_bars, &b_bars, m, bars, &entry) else {
                 continue;
             };
             return Some(Planned {
@@ -354,8 +356,11 @@ mod tests {
         sum
     }
 
-    fn assert_lands(a: &[f64], b: &[f64], plan: &TransitionPlan, m: usize, bars: usize) {
-        let entry = entry(b).expect("an entry");
+    /// A's downbeats from bar `m` land on B's from its entry, both as the
+    /// planner steadies them.
+    fn assert_lands(a: &EndBeats, b: &EndBeats, plan: &TransitionPlan, m: usize, bars: usize) {
+        let (a, b) = (grid::steady(a), grid::steady(b));
+        let entry = entry(&b).expect("an entry");
         let j0 = entry.bar;
         assert!(plan.start >= 0.);
         assert!((plan.entry - (b[j0] - entry.ramp)).abs() < 1e-9);
@@ -374,13 +379,7 @@ mod tests {
     fn a_downbeats_land_on_b_downbeats() {
         let (a, b) = (a_tail(), b_head());
         let plan = plan_of(&a, &b).expect("a plan");
-        assert_lands(
-            &a.downbeats,
-            &b.downbeats,
-            &plan,
-            a.downbeats.len() - 1 - BARS,
-            BARS,
-        );
+        assert_lands(&a, &b, &plan, a.downbeats.len() - 1 - BARS, BARS);
     }
 
     #[test]
@@ -477,7 +476,7 @@ mod tests {
 
         let planned = plan(&a, &b, &style).expect("a plan");
         assert_eq!((planned.bars, planned.cut_bars), (BARS, 4));
-        assert_lands(&a.downbeats, &b.downbeats, &planned.plan, 12, BARS);
+        assert_lands(&a, &b, &planned.plan, 12, BARS);
     }
 
     #[test]
@@ -498,6 +497,18 @@ mod tests {
         let planned = plan(&a, &b, &style).expect("a plan");
         assert_eq!(planned.bars, 4);
         assert!((planned.speed - 1.).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_jittery_grid_of_one_tempo_still_mixes() {
+        // Downbeats up to 30 ms around a steady 120 BPM, as a tracker reports
+        // them: bar to bar that is up to 3 %, past the 2 % step limit.
+        let jitter = |i: usize| 0.03 * (i as f64 * 1.7).sin();
+        let a: Vec<f64> = (0..15).map(|i| 200. + i as f64 * 2. + jitter(i)).collect();
+        let b: Vec<f64> = (0..14)
+            .map(|i| 0.5 + i as f64 * 2. + jitter(i + 5))
+            .collect();
+        assert!(plan_of(&grid(a), &grid(b)).is_some());
     }
 
     #[test]

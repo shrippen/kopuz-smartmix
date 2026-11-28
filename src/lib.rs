@@ -3,6 +3,7 @@
 //! starts for as long as B's intro lasts, with the bands handed over halfway.
 
 mod analysis;
+mod grid;
 mod host;
 mod key;
 mod phrase;
