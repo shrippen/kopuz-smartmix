@@ -2,7 +2,7 @@ id = "smartmix"
 name = "Smart mix"
 version = "0.1.0"
 api = "0.2"
-description = "Mixes into the next track on the beat: with AudioMuse-AI's plan where it knows the songs, else with its own analysis."
+description = "Mixes into the next track on the beat, as AudioMuse-AI plans it or from its own analysis."
 
 [permissions]
 library = "read"
@@ -20,19 +20,11 @@ kind = "choice"
 default = "auto"
 default-phone = "audiomuse"
 options = [
-    { value = "auto", label = "AudioMuse-AI, else on this device" },
-    { value = "audiomuse", label = "Only AudioMuse-AI" },
-    { value = "local", label = "Only on this device" },
+    { value = "auto", label = "Auto" },
+    { value = "audiomuse", label = "AudioMuse-AI" },
+    { value = "local", label = "This device" },
 ]
-help = "On this device the tracks are downloaded whole and analysed here, which costs more data and power; on a phone it starts off. AudioMuse-AI plans on its server where it is set up and knows both songs."
-
-[[integration.field]]
-key = "max-analyses"
-label = "Analyses to keep"
-kind = "text"
-default = "5000"
-placeholder = "5000"
-help = "How many tracks' beat analyses are kept, so a track is analysed once. The oldest unused go first."
+help = "Auto asks AudioMuse-AI first and analyses here when it does not know the songs. Analysing here downloads whole tracks and uses more battery, so phones start with AudioMuse-AI."
 
 [[integration.field]]
 key = "bars"
@@ -40,19 +32,19 @@ label = "Mix length"
 kind = "choice"
 default = "auto"
 options = [
-    { value = "auto", label = "From the tracks" },
+    { value = "auto", label = "Auto" },
     { value = "4", label = "4 bars" },
     { value = "8", label = "8 bars" },
     { value = "16", label = "16 bars" },
 ]
-help = "From the tracks: as long as the next track's intro, long out of a fade, short between two tracks at full level."
+help = "Auto lasts as long as the next track's intro."
 
 [[integration.field]]
 key = "phrases"
-label = "Follow the phrases"
+label = "Start at the outro"
 kind = "toggle"
 default = "true"
-help = "Start the mix where the outro starts, so the next track's intro ends with it. Leaves the rest of the outro out."
+help = "Begin the mix where the outro starts, so it ends with the next track's intro."
 
 [[integration.field]]
 key = "sweep"
@@ -64,7 +56,7 @@ options = [
     { value = "light", label = "Light" },
     { value = "strong", label = "Strong" },
 ]
-help = "A high-pass rising on the outgoing track, thinning it out as the next comes in."
+help = "Thins out the playing track as the next one comes in."
 
 [[integration.field]]
 key = "mid-dip"
@@ -72,29 +64,30 @@ label = "Mid cut"
 kind = "choice"
 default = "-6"
 options = [
-    { value = "0", label = "Full" },
+    { value = "0", label = "Off" },
     { value = "-3", label = "-3 dB" },
     { value = "-6", label = "-6 dB" },
     { value = "-9", label = "-9 dB" },
 ]
-help = "How far the mids stay down, so two voices do not collide."
+help = "Lowers the mids during the mix, so two voices do not clash."
 
 [[integration.field]]
 key = "mid-dip-on"
-label = "Lower the mids of"
+label = "Mid cut on"
 kind = "choice"
 default = "next"
 options = [
-    { value = "next", label = "The next track, until the bass swap" },
-    { value = "playing", label = "The playing track, as the next comes in" },
+    { value = "next", label = "Next track" },
+    { value = "playing", label = "Playing track" },
 ]
+help = "Which track makes room."
 
 [[integration.field]]
 key = "high-swap"
 label = "Hand over the highs"
 kind = "toggle"
 default = "true"
-help = "Fade the outgoing track's highs after the bass swap, leaving the next track's hi-hats on their own."
+help = "Fades out the playing track's cymbals once the bass has switched over."
 
 [[integration.field]]
 key = "key"
@@ -102,7 +95,19 @@ label = "Keys"
 kind = "choice"
 default = "ignore"
 options = [
-    { value = "ignore", label = "Mix any" },
-    { value = "match", label = "Only compatible keys" },
+    { value = "ignore", label = "Any" },
+    { value = "match", label = "Matching only" },
 ]
-help = "Only compatible keys: mix only keys next to each other on the Camelot wheel; others crossfade. The tempo change's pitch counts."
+help = "Matching only crossfades tracks whose keys clash instead of mixing them."
+
+[[integration.field]]
+key = "max-analyses"
+label = "Remembered tracks"
+kind = "choice"
+default = "5000"
+options = [
+    { value = "1000", label = "1,000" },
+    { value = "5000", label = "5,000" },
+    { value = "20000", label = "20,000" },
+]
+help = "How many tracks' analyses are kept, so each is analysed only once."
