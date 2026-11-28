@@ -1,8 +1,8 @@
-id = "beatmix"
-name = "Beat mix"
+id = "smartmix"
+name = "Smart mix"
 version = "0.1.0"
 api = "0.2"
-description = "Mixes into the next track on the beat, adjusting the tempo by up to 6 %, with a filter sweep and EQ hand-over."
+description = "Mixes into the next track on the beat: with AudioMuse-AI's plan where it knows the songs, else with its own analysis."
 
 [permissions]
 library = "read"
@@ -11,6 +11,20 @@ storage = "own"
 
 [integration]
 provides = ["transitions"]
+audio-if = { field = "source", values = ["auto", "local"] }
+
+[[integration.field]]
+key = "source"
+label = "Analysis"
+kind = "choice"
+default = "auto"
+default-phone = "audiomuse"
+options = [
+    { value = "auto", label = "AudioMuse-AI, else on this device" },
+    { value = "audiomuse", label = "Only AudioMuse-AI" },
+    { value = "local", label = "Only on this device" },
+]
+help = "On this device the tracks are downloaded whole and analysed here, which costs more data and power; on a phone it starts off. AudioMuse-AI plans on its server where it is set up and knows both songs."
 
 [[integration.field]]
 key = "max-analyses"

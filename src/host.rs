@@ -1,6 +1,8 @@
 //! What the plugin needs from the host, behind a trait so the logic runs
 //! natively against a fake. Outside wasm there is no host.
 
+pub use kopuz_plugin_sdk::integration::audiomuse::Mix;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
     Head,
@@ -30,6 +32,17 @@ pub trait Host {
     fn store(&self, key: &str, value: &[u8]) -> Result<(), String>;
     fn trim(&self, keep: u32) -> Result<(), String>;
     fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String>;
+
+    /// AudioMuse-AI's plan for the pair; never waits.
+    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+        let _ = (outgoing, incoming);
+        Mix::Unavailable
+    }
+
+    /// The tempos AudioMuse-AI measured, where it has them.
+    fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
+        vec![None; keys.len()]
+    }
 }
 
 /// The host the plugin runs under.
@@ -69,6 +82,14 @@ impl Host for Wasm {
 
     fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
         imports::library::tempos(keys)
+    }
+
+    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+        kopuz_plugin_sdk::integration::audiomuse::transition(outgoing, incoming)
+    }
+
+    fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
+        kopuz_plugin_sdk::integration::audiomuse::tempos(keys)
     }
 }
 

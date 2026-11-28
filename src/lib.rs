@@ -1,6 +1,16 @@
-//! Beat mix: mixes out of a track into the next on the beat, easing the
-//! outgoing track's tempo onto the incoming one's, from where A's outro
-//! starts for as long as B's intro lasts, with the bands handed over halfway.
+//! Smart mix: mixes out of a track into the next on the beat.
+//!
+//! ```text
+//! transition(A, B)
+//!   AudioMuse-AI ready  ─▶ its plan
+//!   pending             ─▶ the local plan for now, ask again in AGAIN_MS
+//!   unavailable / off   ─▶ the local plan: A's tempo eased onto B's, from
+//!                          where A's outro starts for as long as B's intro
+//!                          lasts, the bands handed over halfway
+//!   neither             ─▶ kopuz's own crossfade
+//! ```
+//! The setting `source` keeps it to AudioMuse-AI (a phone's default, to
+//! spare the battery) or to this device.
 
 mod analysis;
 mod grid;
@@ -17,15 +27,17 @@ use kopuz_plugin_sdk::integration::{
 };
 
 use analysis::{beats_at, trusted};
-use host::{End, Host, Wasm};
+use host::{End, Host, Mix, Wasm};
 use plan::Planned;
 use record::EndBeats;
 use style::{KeyRule, Style};
 
 /// Semitones per octave, for the pitch a turntable's speed change moves.
 const SEMITONES: f64 = 12.;
+/// How long until kopuz asks again while AudioMuse-AI is still analysing.
+const AGAIN_MS: u32 = 5_000;
 
-pub struct BeatMix {
+pub struct SmartMix {
     style: Style,
 }
 
@@ -49,20 +61,27 @@ fn transition_with<H: Host>(
 ) -> Result<Option<TransitionPlan>, String> {
     // Each way out says why, so a transition that only crossfades can be told apart.
     let Some(tail) = beats_at(host, &outgoing.key, End::Tail, style.keep)? else {
-        info!("beatmix: no steady beat at the end of {}", outgoing.title);
+        info!("smartmix: no steady beat at the end of {}", outgoing.title);
         return Ok(None);
     };
     let Some(head) = beats_at(host, &incoming.key, End::Head, style.keep)? else {
-        info!("beatmix: no steady beat at the start of {}", incoming.title);
+        info!(
+            "smartmix: no steady beat at the start of {}",
+            incoming.title
+        );
         return Ok(None);
     };
 
+    // The file's tag first, else what AudioMuse-AI measured.
     let keys = [outgoing.key.clone(), incoming.key.clone()];
-    let tags = host.tempos(&keys)?;
-    let tag = |index: usize| tags.get(index).copied().flatten();
+    let (tags, measured) = (host.tempos(&keys)?, host.audiomuse_tempos(&keys));
+    let tag = |index: usize| {
+        let held = |found: &[Option<f32>]| found.get(index).copied().flatten();
+        held(&tags).or_else(|| held(&measured))
+    };
     if !trusted(&tail, tag(0)) || !trusted(&head, tag(1)) {
         info!(
-            "beatmix: not sure of the beat: {} {:.1} BPM ({:.2}, tag {:?}), {} {:.1} BPM ({:.2}, tag {:?})",
+            "smartmix: not sure of the beat: {} {:.1} BPM ({:.2}, tag {:?}), {} {:.1} BPM ({:.2}, tag {:?})",
             outgoing.title,
             tail.bpm,
             tail.confidence,
@@ -83,7 +102,7 @@ fn transition_with<H: Host>(
     }) = plan::plan(&tail, &head, style)
     else {
         info!(
-            "beatmix: {} ({:.1} BPM) and {} ({:.1} BPM) do not line up within the tempo limits",
+            "smartmix: {} ({:.1} BPM) and {} ({:.1} BPM) do not line up within the tempo limits",
             outgoing.title, tail.bpm, incoming.title, head.bpm
         );
         return Ok(None);
@@ -91,49 +110,201 @@ fn transition_with<H: Host>(
 
     if style.key == KeyRule::Match && keys_clash(&tail, &head, speed) {
         info!(
-            "beatmix: the keys of {} ({:?}) and {} ({:?}) clash",
+            "smartmix: the keys of {} ({:?}) and {} ({:?}) clash",
             outgoing.title, tail.key, incoming.title, head.key
         );
         return Ok(None);
     }
 
     info!(
-        "beatmix: mixing {} ({:.1} BPM) into {} ({:.1} BPM) from {:.1} s, {bars} bars, {cut_bars} bars of the outro left out",
+        "smartmix: mixing {} ({:.1} BPM) into {} ({:.1} BPM) from {:.1} s, {bars} bars, {cut_bars} bars of the outro left out",
         outgoing.title, tail.bpm, incoming.title, head.bpm, plan.start
     );
     Ok(Some(plan))
 }
 
-impl Integration for BeatMix {
+/// AudioMuse-AI's plan when it has one, else this device's, and whether to
+/// ask again for AudioMuse-AI's. An audio error means a track has no copy
+/// on disk yet: no local plan for now, and kopuz asks again once it has.
+fn answer_with<H: Host>(
+    host: &H,
+    style: &Style,
+    outgoing: &Song,
+    incoming: &Song,
+) -> TransitionAnswer {
+    let mut again_ms = None;
+    if style.source.asks_audiomuse() {
+        match host.audiomuse_mix(&outgoing.key, &incoming.key) {
+            Mix::Ready(plan) => {
+                info!(
+                    "smartmix: mixing {} into {} as AudioMuse-AI plans, from {:.1} s",
+                    outgoing.title, incoming.title, plan.start
+                );
+                return TransitionAnswer {
+                    plan: Some(plan),
+                    again_ms: None,
+                };
+            }
+            Mix::Pending => again_ms = Some(AGAIN_MS),
+            Mix::Unavailable => {}
+        }
+    }
+    if !style.source.plans_here() {
+        return TransitionAnswer {
+            plan: None,
+            again_ms,
+        };
+    }
+
+    let plan = match transition_with(host, style, outgoing, incoming) {
+        Ok(plan) => plan,
+        Err(error) => {
+            info!("smartmix: no plan for {}: {error}", incoming.title);
+            None
+        }
+    };
+    TransitionAnswer { plan, again_ms }
+}
+
+impl Integration for SmartMix {
     fn open(settings: Settings) -> Self {
-        BeatMix {
+        SmartMix {
             style: Style::from_settings(&settings),
         }
     }
 
-    /// An audio error means the track has no copy on disk yet: no plan, and
-    /// the daemon crossfades as usual.
     fn transition(&self, outgoing: Song, incoming: Song) -> Result<TransitionAnswer, String> {
-        let plan = match transition_with(&Wasm, &self.style, &outgoing, &incoming) {
-            Ok(plan) => plan,
-            Err(error) => {
-                info!("beatmix: no plan for {}: {error}", incoming.title);
-                None
-            }
-        };
-        Ok(TransitionAnswer {
-            plan,
-            again_ms: None,
-        })
+        Ok(answer_with(&Wasm, &self.style, &outgoing, &incoming))
     }
 }
 
-kopuz_plugin_sdk::export_integration!(BeatMix);
+kopuz_plugin_sdk::export_integration!(SmartMix);
 
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use kopuz_plugin_sdk::integration::{Bands, DeckCurves};
+
     use super::*;
+    use host::Clip;
     use key::{Key, Mode};
+    use style::Source;
+
+    /// A host with no audio, whose AudioMuse-AI answers `mix`; counts what is asked.
+    struct Fake {
+        mix: RefCell<Option<Mix>>,
+        excerpts: Cell<u32>,
+        asked: Cell<u32>,
+    }
+
+    impl Fake {
+        fn answering(mix: Mix) -> Fake {
+            Fake {
+                mix: RefCell::new(Some(mix)),
+                excerpts: Cell::new(0),
+                asked: Cell::new(0),
+            }
+        }
+    }
+
+    impl Host for Fake {
+        fn excerpt(&self, _: &str, _: End, _: f32) -> Result<Clip, String> {
+            self.excerpts.set(self.excerpts.get() + 1);
+            Err("no copy yet".into())
+        }
+        fn stored(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
+            Ok(None)
+        }
+        fn store(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+        fn trim(&self, _: u32) -> Result<(), String> {
+            Ok(())
+        }
+        fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
+            Ok(vec![None; keys.len()])
+        }
+        fn audiomuse_mix(&self, _: &str, _: &str) -> Mix {
+            self.asked.set(self.asked.get() + 1);
+            self.mix.borrow_mut().take().unwrap_or(Mix::Unavailable)
+        }
+    }
+
+    fn song(key: &str) -> Song {
+        Song {
+            key: key.into(),
+            title: key.into(),
+            artist: "Ada".into(),
+            album: String::new(),
+            duration_ms: Some(200_000),
+        }
+    }
+
+    fn served_plan() -> TransitionPlan {
+        let flat = DeckCurves {
+            volume: vec![1., 0.],
+            speed: vec![1.; 2],
+            high_db: vec![0.; 2],
+            mid_db: vec![0.; 2],
+            bass_db: vec![0.; 2],
+            highpass_hz: None,
+        };
+        TransitionPlan {
+            start: 180.,
+            length: 1.,
+            entry: 0.,
+            step: 1.,
+            bands: Bands {
+                high_hz: 4_000.,
+                mid_hz: 1_000.,
+                mid_q: 0.7,
+                bass_hz: 150.,
+            },
+            outgoing: flat.clone(),
+            incoming: flat,
+        }
+    }
+
+    fn with(source: Source) -> Style {
+        Style {
+            source,
+            ..Style::default()
+        }
+    }
+
+    #[test]
+    fn audiomuse_plan_is_taken_and_nothing_is_analysed() {
+        let host = Fake::answering(Mix::Ready(served_plan()));
+        let answer = answer_with(&host, &with(Source::Auto), &song("a"), &song("b"));
+        assert_eq!(answer.plan, Some(served_plan()));
+        assert_eq!(answer.again_ms, None);
+        assert_eq!(host.excerpts.get(), 0);
+    }
+
+    #[test]
+    fn while_audiomuse_analyses_the_local_plan_stands_in_and_kopuz_asks_again() {
+        let host = Fake::answering(Mix::Pending);
+        let answer = answer_with(&host, &with(Source::Auto), &song("a"), &song("b"));
+        assert_eq!(answer.again_ms, Some(AGAIN_MS));
+        assert!(host.excerpts.get() > 0, "planned here meanwhile");
+    }
+
+    #[test]
+    fn only_audiomuse_never_analyses_here() {
+        let host = Fake::answering(Mix::Pending);
+        let answer = answer_with(&host, &with(Source::AudioMuse), &song("a"), &song("b"));
+        assert_eq!((answer.plan, answer.again_ms), (None, Some(AGAIN_MS)));
+        assert_eq!(host.excerpts.get(), 0);
+    }
+
+    #[test]
+    fn only_this_device_never_asks_audiomuse() {
+        let host = Fake::answering(Mix::Ready(served_plan()));
+        let answer = answer_with(&host, &with(Source::Local), &song("a"), &song("b"));
+        assert_eq!(answer.plan, None, "no audio here yet");
+        assert_eq!(host.asked.get(), 0);
+    }
 
     fn end(key: Option<Key>) -> EndBeats {
         EndBeats {

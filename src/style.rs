@@ -13,6 +13,26 @@ const MID_DIPS_DB: [f32; 4] = [0., -3., -6., -9.];
 /// Mix lengths a person may fix, in bars.
 pub const FIXED_BARS: [usize; 3] = [4, 8, 16];
 
+/// Who plans the mix. The host hands the phone default (no local
+/// analysis) to a new setup on a phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// AudioMuse-AI where it knows both songs, else this device.
+    Auto,
+    AudioMuse,
+    Local,
+}
+
+impl Source {
+    pub fn asks_audiomuse(self) -> bool {
+        self != Source::Local
+    }
+
+    pub fn plans_here(self) -> bool {
+        self != Source::AudioMuse
+    }
+}
+
 /// Whose mids make room: B's until the swap, or A's while B comes in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MidDip {
@@ -50,6 +70,7 @@ pub enum KeyRule {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Style {
+    pub source: Source,
     /// Analyses kept in the store, per track.
     pub keep: u32,
     /// Where A's high-pass ends, `None` for no sweep.
@@ -66,6 +87,7 @@ pub struct Style {
 impl Default for Style {
     fn default() -> Self {
         Style {
+            source: Source::Auto,
             keep: DEFAULT_KEEP,
             sweep_hz: Some(LIGHT_SWEEP_HZ),
             mid_dip_db: DEFAULT_MID_DIP_DB,
@@ -84,6 +106,11 @@ impl Style {
         let get = |key: &str| settings.get(key).map(str::trim);
 
         Style {
+            source: match get("source") {
+                Some("audiomuse") => Source::AudioMuse,
+                Some("local") => Source::Local,
+                _ => base.source,
+            },
             keep: get("max-analyses")
                 .and_then(|value| value.parse().ok())
                 .filter(|keep| *keep > 0)
@@ -147,6 +174,7 @@ mod tests {
     #[test]
     fn every_setting_is_read() {
         let style = Style::from_settings(&settings(&[
+            ("source", "audiomuse"),
             ("max-analyses", "20"),
             ("sweep", "strong"),
             ("mid-dip", "-9"),
@@ -159,6 +187,7 @@ mod tests {
         assert_eq!(
             style,
             Style {
+                source: Source::AudioMuse,
                 keep: 20,
                 sweep_hz: Some(STRONG_SWEEP_HZ),
                 mid_dip_db: -9.,

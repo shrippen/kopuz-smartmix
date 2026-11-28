@@ -135,7 +135,7 @@ pub fn beats_at<H: Host>(
         .store(&entry, &encode(&cached))
         .and_then(|()| host.trim(keep.saturating_mul(ENTRIES_PER_TRACK)));
     if let Err(error) = saved {
-        warn!("beatmix could not keep an analysis: {error}");
+        warn!("smartmix could not keep an analysis: {error}");
     }
     Ok(beats)
 }

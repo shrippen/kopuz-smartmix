@@ -1,9 +1,9 @@
 [package]
-name = "kopuz-plugin-beatmix"
+name = "kopuz-plugin-smartmix"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Beat mix, a transition plugin: mixes into the next track on the beat."
+description = "Smart mix, a transition plugin: AudioMuse-AI's plan or its own, on the beat."
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
