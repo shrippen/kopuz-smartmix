@@ -1,37 +1,55 @@
 //! Beat mix: mixes out of a track into the next on the beat, easing the
-//! outgoing track's tempo onto the incoming one's, bass swapped halfway.
+//! outgoing track's tempo onto the incoming one's, from where A's outro
+//! starts for as long as B's intro lasts, with the bands handed over halfway.
 
 mod analysis;
 mod host;
+mod key;
+mod phrase;
 mod plan;
 mod record;
+mod style;
 
 use kopuz_plugin_sdk::info;
 use kopuz_plugin_sdk::integration::{Integration, Settings, Song, TransitionPlan};
 
 use analysis::{beats_at, trusted};
 use host::{End, Host, Wasm};
+use plan::Planned;
+use record::EndBeats;
+use style::{KeyRule, Style};
 
-const DEFAULT_KEEP: u32 = 5_000;
+/// Semitones per octave, for the pitch a turntable's speed change moves.
+const SEMITONES: f64 = 12.;
 
 pub struct BeatMix {
-    keep: u32,
+    style: Style,
+}
+
+/// Whether the keys clash, with A moved by the pitch its speed change
+/// brings; unknown keys never clash.
+fn keys_clash(tail: &EndBeats, head: &EndBeats, speed: f64) -> bool {
+    let (Some(a), Some(b)) = (tail.key, head.key) else {
+        return false;
+    };
+    let shift = (SEMITONES * speed.log2()).round() as i32;
+    !a.shifted(shift).mixes_with(b)
 }
 
 /// The plan for `outgoing` into `incoming`, `None` when they do not
 /// mix or one's grid is not to be trusted.
 fn transition_with<H: Host>(
     host: &H,
-    keep: u32,
+    style: &Style,
     outgoing: &Song,
     incoming: &Song,
 ) -> Result<Option<TransitionPlan>, String> {
     // Each way out says why, so a transition that only crossfades can be told apart.
-    let Some(tail) = beats_at(host, &outgoing.key, End::Tail, keep)? else {
+    let Some(tail) = beats_at(host, &outgoing.key, End::Tail, style.keep)? else {
         info!("beatmix: no steady beat at the end of {}", outgoing.title);
         return Ok(None);
     };
-    let Some(head) = beats_at(host, &incoming.key, End::Head, keep)? else {
+    let Some(head) = beats_at(host, &incoming.key, End::Head, style.keep)? else {
         info!("beatmix: no steady beat at the start of {}", incoming.title);
         return Ok(None);
     };
@@ -54,34 +72,46 @@ fn transition_with<H: Host>(
         return Ok(None);
     }
 
-    let plan = plan::plan(&tail.downbeats, &head.downbeats);
-    match &plan {
-        Some(plan) => info!(
-            "beatmix: mixing {} ({:.1} BPM) into {} ({:.1} BPM) from {:.1} s",
-            outgoing.title, tail.bpm, incoming.title, head.bpm, plan.start
-        ),
-        None => info!(
+    let Some(Planned {
+        plan,
+        bars,
+        speed,
+        cut_bars,
+    }) = plan::plan(&tail, &head, style)
+    else {
+        info!(
             "beatmix: {} ({:.1} BPM) and {} ({:.1} BPM) do not line up within the tempo limits",
             outgoing.title, tail.bpm, incoming.title, head.bpm
-        ),
+        );
+        return Ok(None);
+    };
+
+    if style.key == KeyRule::Match && keys_clash(&tail, &head, speed) {
+        info!(
+            "beatmix: the keys of {} ({:?}) and {} ({:?}) clash",
+            outgoing.title, tail.key, incoming.title, head.key
+        );
+        return Ok(None);
     }
-    Ok(plan)
+
+    info!(
+        "beatmix: mixing {} ({:.1} BPM) into {} ({:.1} BPM) from {:.1} s, {bars} bars, {cut_bars} bars of the outro left out",
+        outgoing.title, tail.bpm, incoming.title, head.bpm, plan.start
+    );
+    Ok(Some(plan))
 }
 
 impl Integration for BeatMix {
     fn open(settings: Settings) -> Self {
-        let keep = settings
-            .get("max-analyses")
-            .and_then(|value| value.trim().parse().ok())
-            .filter(|keep| *keep > 0)
-            .unwrap_or(DEFAULT_KEEP);
-        BeatMix { keep }
+        BeatMix {
+            style: Style::from_settings(&settings),
+        }
     }
 
     /// An audio error means the track has no copy on disk yet: no plan, and
     /// the daemon crossfades as usual.
     fn transition(&self, outgoing: Song, incoming: Song) -> Result<Option<TransitionPlan>, String> {
-        match transition_with(&Wasm, self.keep, &outgoing, &incoming) {
+        match transition_with(&Wasm, &self.style, &outgoing, &incoming) {
             Ok(plan) => Ok(plan),
             Err(error) => {
                 info!("beatmix: no plan for {}: {error}", incoming.title);
@@ -92,3 +122,52 @@ impl Integration for BeatMix {
 }
 
 kopuz_plugin_sdk::export_integration!(BeatMix);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use key::{Key, Mode};
+
+    fn end(key: Option<Key>) -> EndBeats {
+        EndBeats {
+            bpm: 120.,
+            confidence: 1.,
+            residual_ms: 5.,
+            key,
+            downbeats: vec![],
+            loudness_db: vec![],
+        }
+    }
+
+    const C_MAJOR: Key = Key {
+        tonic: 0,
+        mode: Mode::Major,
+    };
+    const D_MAJOR: Key = Key {
+        tonic: 2,
+        mode: Mode::Major,
+    };
+    const C_SHARP_MAJOR: Key = Key {
+        tonic: 1,
+        mode: Mode::Major,
+    };
+
+    #[test]
+    fn a_clash_is_judged_at_the_pitch_a_plays_at() {
+        assert!(keys_clash(&end(Some(C_MAJOR)), &end(Some(D_MAJOR)), 1.));
+        assert!(!keys_clash(&end(Some(C_MAJOR)), &end(Some(C_MAJOR)), 1.));
+        // 6 % faster lifts C major by a semitone, onto C sharp.
+        assert!(keys_clash(&end(Some(C_MAJOR)), &end(Some(C_MAJOR)), 1.06));
+        assert!(!keys_clash(
+            &end(Some(C_MAJOR)),
+            &end(Some(C_SHARP_MAJOR)),
+            1.06
+        ));
+    }
+
+    #[test]
+    fn an_unknown_key_never_clashes() {
+        assert!(!keys_clash(&end(None), &end(Some(D_MAJOR)), 1.));
+        assert!(!keys_clash(&end(Some(C_MAJOR)), &end(None), 1.));
+    }
+}

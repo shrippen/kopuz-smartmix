@@ -2,7 +2,7 @@ id = "beatmix"
 name = "Beat mix"
 version = "0.1.0"
 api = "0.2"
-description = "Mixes into the next track on the beat, adjusting the tempo by up to 6 %."
+description = "Mixes into the next track on the beat, adjusting the tempo by up to 6 %, with a filter sweep and EQ hand-over."
 
 [permissions]
 library = "read"
@@ -19,3 +19,66 @@ kind = "text"
 default = "5000"
 placeholder = "5000"
 help = "How many tracks' beat analyses are kept, so a track is analysed once. The oldest unused go first."
+
+[[integration.field]]
+key = "bars"
+label = "Mix length"
+kind = "choice"
+default = "auto"
+options = [
+    { value = "auto", label = "From the tracks" },
+    { value = "4", label = "4 bars" },
+    { value = "8", label = "8 bars" },
+    { value = "16", label = "16 bars" },
+]
+help = "From the tracks: as long as the next track's intro, long out of a fade, short between two tracks at full level."
+
+[[integration.field]]
+key = "phrases"
+label = "Follow the phrases"
+kind = "toggle"
+default = "true"
+help = "Start the mix where the outro starts, so the next track's intro ends with it. Leaves the rest of the outro out."
+
+[[integration.field]]
+key = "sweep"
+label = "Filter sweep"
+kind = "choice"
+default = "light"
+options = [
+    { value = "off", label = "Off" },
+    { value = "light", label = "Light" },
+    { value = "strong", label = "Strong" },
+]
+help = "A high-pass rising on the outgoing track, thinning it out as the next comes in."
+
+[[integration.field]]
+key = "mid-dip"
+label = "Mids of the next track"
+kind = "choice"
+default = "-6"
+options = [
+    { value = "0", label = "Full" },
+    { value = "-3", label = "-3 dB" },
+    { value = "-6", label = "-6 dB" },
+    { value = "-9", label = "-9 dB" },
+]
+help = "How far the next track's mids stay down until the bass swap, so two voices do not collide."
+
+[[integration.field]]
+key = "high-swap"
+label = "Hand over the highs"
+kind = "toggle"
+default = "true"
+help = "Fade the outgoing track's highs after the bass swap, leaving the next track's hi-hats on their own."
+
+[[integration.field]]
+key = "key"
+label = "Keys"
+kind = "choice"
+default = "ignore"
+options = [
+    { value = "ignore", label = "Mix any" },
+    { value = "match", label = "Only compatible keys" },
+]
+help = "Only compatible keys: mix only keys next to each other on the Camelot wheel; others crossfade. The tempo change's pitch counts."

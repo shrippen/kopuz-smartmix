@@ -5,8 +5,8 @@
 //! store "v1:<end>:<key>" --hit--> grid
 //!        | miss
 //!        v
-//! excerpt 60 s -> trim silence -> 45 s next to the music -> beat::analyze
-//!        -> last/first 14 downbeats -> store -> grid
+//! excerpt 60 s -> trim silence -> 55 s next to the music -> beat::analyze
+//!        -> last/first 32 downbeats, each bar's loudness, the key -> store -> grid
 //! ```
 
 use std::ops::Range;
@@ -14,13 +14,15 @@ use std::ops::Range;
 use kopuz_plugin_sdk::warn;
 
 use crate::host::{Clip, End, Host};
+use crate::key;
 use crate::record::{Cached, EndBeats, decode, encode};
 
 const EXCERPT_SECONDS: f32 = 60.;
 /// How much of the excerpt next to the music's edge is analysed.
-const ANALYSIS_SECONDS: f64 = 45.;
-/// Downbeats kept next to the edge; the planner needs `MIX_BARS + 1`.
-const KEEP_DOWNBEATS: usize = 14;
+const ANALYSIS_SECONDS: f64 = 55.;
+/// Downbeats kept next to the edge: a 16-bar mix, its ramp, and room to
+/// find a phrase.
+const KEEP_DOWNBEATS: usize = 32;
 const SILENCE_WINDOW_SECONDS: f64 = 0.05;
 const SILENCE_DB: f32 = -50.;
 /// Confidence a tempo the track's tag confirms must reach.
@@ -32,7 +34,9 @@ const TAG_MULTIPLES: [f32; 3] = [0.5, 1., 2.];
 /// Each track has a head and a tail entry.
 const ENTRIES_PER_TRACK: u32 = 2;
 /// Bumped together with `record::VERSION`'s format.
-const KEY_PREFIX: &str = "v1";
+const KEY_PREFIX: &str = "v2";
+/// Loudness of a bar with no signal, so the log stays finite.
+const QUIET_DB: f32 = -120.;
 
 /// The span of samples between the first and last 50 ms window above -50 dBFS.
 fn music_span(samples: &[f32], rate: u32) -> Option<Range<usize>> {
@@ -46,6 +50,26 @@ fn music_span(samples: &[f32], rate: u32) -> Option<Range<usize>> {
     let first = samples.chunks(window).position(loud)?;
     let last = samples.chunks(window).rposition(loud)?;
     Some(first * window..((last + 1) * window).min(samples.len()))
+}
+
+/// RMS in dBFS of each bar of `clip` between consecutive `downbeats`
+/// (seconds into the track).
+fn bar_loudness(clip: &Clip, downbeats: &[f64]) -> Vec<f32> {
+    let index = |time: f64| {
+        let at = ((time - clip.offset) * clip.rate as f64).max(0.) as usize;
+        at.min(clip.samples.len())
+    };
+    downbeats
+        .windows(2)
+        .map(|bar| {
+            let samples = &clip.samples[index(bar[0])..index(bar[1])];
+            if samples.is_empty() {
+                return QUIET_DB;
+            }
+            let mean_square = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
+            (10. * mean_square.log10()).max(QUIET_DB)
+        })
+        .collect()
 }
 
 /// The downbeats nearest the music's edge in `clip`, in seconds into the track.
@@ -69,6 +93,8 @@ fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
         bpm: found.bpm,
         confidence: found.confidence,
         residual_ms: found.residual_ms,
+        key: key::detect(&clip.samples[segment], clip.rate),
+        loudness_db: bar_loudness(clip, kept),
         downbeats: kept.to_vec(),
     })
 }
@@ -208,7 +234,9 @@ mod tests {
             bpm,
             confidence,
             residual_ms: 5.,
+            key: None,
             downbeats: vec![],
+            loudness_db: vec![],
         }
     }
 
@@ -240,6 +268,8 @@ mod tests {
         assert!((first.bpm - 128.).abs() < 2., "bpm {}", first.bpm);
         assert!(first.downbeats.len() <= KEEP_DOWNBEATS && first.downbeats.len() > 8);
         assert!(first.downbeats.windows(2).all(|p| p[0] < p[1]));
+        assert_eq!(first.loudness_db.len(), first.downbeats.len() - 1);
+        assert!(first.loudness_db.iter().all(|db| (-40. ..0.).contains(db)));
 
         // The music ends 60 s into the clip, 160 s into the track.
         let last = *first.downbeats.last().expect("downbeats");
@@ -300,7 +330,7 @@ mod tests {
         }));
         host.store
             .borrow_mut()
-            .insert("v1:head:t1".into(), vec![0, 1]);
+            .insert("v2:head:t1".into(), vec![0, 1]);
 
         assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
         assert_eq!(host.excerpts.get(), 1);

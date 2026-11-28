@@ -1,0 +1,173 @@
+//! How a mix sounds, from the plugin's settings. A missing or unknown value
+//! takes the manifest's default, so a setup from before a field existed
+//! still mixes the same way a new one does.
+
+use kopuz_plugin_sdk::integration::Settings;
+
+const DEFAULT_KEEP: u32 = 5_000;
+const LIGHT_SWEEP_HZ: f32 = 300.;
+const STRONG_SWEEP_HZ: f32 = 800.;
+const DEFAULT_MID_DIP_DB: f32 = -6.;
+/// Mid cuts the settings offer, so a typo cannot ask for -60 dB.
+const MID_DIPS_DB: [f32; 4] = [0., -3., -6., -9.];
+/// Mix lengths a person may fix, in bars.
+pub const FIXED_BARS: [usize; 3] = [4, 8, 16];
+
+/// Whether A's highs fade out in the second half, leaving B's hats alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HighSwap {
+    On,
+    Off,
+}
+
+/// Whether the mix starts where A's outro starts and lasts as long as B's intro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phrases {
+    Follow,
+    Ignore,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bars {
+    /// Chosen from the two tracks' loudness.
+    Auto,
+    Fixed(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRule {
+    Ignore,
+    /// Only mix keys next to each other on the Camelot wheel.
+    Match,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style {
+    /// Analyses kept in the store, per track.
+    pub keep: u32,
+    /// Where A's high-pass ends, `None` for no sweep.
+    pub sweep_hz: Option<f32>,
+    /// B's mid cut until the bass swap; 0 for none.
+    pub mid_dip_db: f32,
+    pub high_swap: HighSwap,
+    pub phrases: Phrases,
+    pub bars: Bars,
+    pub key: KeyRule,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style {
+            keep: DEFAULT_KEEP,
+            sweep_hz: Some(LIGHT_SWEEP_HZ),
+            mid_dip_db: DEFAULT_MID_DIP_DB,
+            high_swap: HighSwap::On,
+            phrases: Phrases::Follow,
+            bars: Bars::Auto,
+            key: KeyRule::Ignore,
+        }
+    }
+}
+
+impl Style {
+    pub fn from_settings(settings: &Settings) -> Style {
+        let base = Style::default();
+        let get = |key: &str| settings.get(key).map(str::trim);
+
+        Style {
+            keep: get("max-analyses")
+                .and_then(|value| value.parse().ok())
+                .filter(|keep| *keep > 0)
+                .unwrap_or(base.keep),
+            sweep_hz: match get("sweep") {
+                Some("off") => None,
+                Some("strong") => Some(STRONG_SWEEP_HZ),
+                _ => base.sweep_hz,
+            },
+            mid_dip_db: get("mid-dip")
+                .and_then(|value| value.parse::<f32>().ok())
+                .filter(|db| MID_DIPS_DB.contains(db))
+                .unwrap_or(base.mid_dip_db),
+            high_swap: match get("high-swap") {
+                Some("false") => HighSwap::Off,
+                _ => base.high_swap,
+            },
+            phrases: match get("phrases") {
+                Some("false") => Phrases::Ignore,
+                _ => base.phrases,
+            },
+            bars: get("bars")
+                .and_then(|value| value.parse().ok())
+                .filter(|bars| FIXED_BARS.contains(bars))
+                .map_or(base.bars, Bars::Fixed),
+            key: match get("key") {
+                Some("match") => KeyRule::Match,
+                _ => base.key,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kopuz_plugin_sdk::integration::Setting;
+
+    use super::*;
+
+    fn settings(pairs: &[(&str, &str)]) -> Settings {
+        Settings::new(
+            pairs
+                .iter()
+                .map(|(key, value)| Setting {
+                    key: (*key).into(),
+                    value: (*value).into(),
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn no_settings_are_the_defaults() {
+        assert_eq!(Style::from_settings(&settings(&[])), Style::default());
+    }
+
+    #[test]
+    fn every_setting_is_read() {
+        let style = Style::from_settings(&settings(&[
+            ("max-analyses", "20"),
+            ("sweep", "strong"),
+            ("mid-dip", "-9"),
+            ("high-swap", "false"),
+            ("phrases", "false"),
+            ("bars", "16"),
+            ("key", "match"),
+        ]));
+        assert_eq!(
+            style,
+            Style {
+                keep: 20,
+                sweep_hz: Some(STRONG_SWEEP_HZ),
+                mid_dip_db: -9.,
+                high_swap: HighSwap::Off,
+                phrases: Phrases::Ignore,
+                bars: Bars::Fixed(16),
+                key: KeyRule::Match,
+            }
+        );
+        assert_eq!(
+            Style::from_settings(&settings(&[("sweep", "off")])).sweep_hz,
+            None
+        );
+    }
+
+    #[test]
+    fn values_outside_the_choices_take_the_default() {
+        let style = Style::from_settings(&settings(&[
+            ("max-analyses", "0"),
+            ("mid-dip", "-60"),
+            ("bars", "7"),
+            ("key", "maybe"),
+        ]));
+        assert_eq!(style, Style::default());
+    }
+}

@@ -2,22 +2,28 @@
 //! its downbeats lands on the matching downbeat of B, which plays at speed 1.
 //!
 //! ```text
-//! output time   0        t_ramp                              length
-//!                |----------|----|----|----|----|----|----|----|----|
-//! A speed        1 -> s0     s0   s1   ...                    s7
-//! A downbeat              a[m] a[m+1] ...                    a[n]
-//! B downbeat              b[j0] b[j0+1] ...                  b[j0+8]
+//! output time   0        t_ramp          swap                  length
+//!                |----------|----|----|----|----|----|----|----|
+//! A speed        1 -> s0     s0   s1   ...                    s(n-1)
+//! A downbeat              a[m] a[m+1] ...                    a[m+n]
+//! B downbeat              b[j0] b[j0+1] ...                  b[j0+n]
 //! A volume       1 ---------\ cos fade ----------------------> 0
 //! B volume       0 ---------/ sin fade ----------------------> 1
-//! bass           A 0 dB, B -24 dB  |  swap at bar 4 |  A -24 dB, B 0 dB
+//! bass           A 0 dB, B -24 dB      | A -24 dB, B 0 dB
+//! B mids         dip ------------\ 0   |
+//! A highs        0 dB                  | --------------------> -12 dB
+//! A high-pass    20 Hz ------ rising exponentially ----------> sweep
 //! ```
-//! `s_k` is A's bar length over B's, so A's bar k takes exactly as long as B's.
+//! `s_k` is A's bar length over B's, so A's bar k takes exactly as long as
+//! B's. `n` and `m` come from `phrase`: the first that lines up wins.
 
 use kopuz_plugin_sdk::integration::{Bands, DeckCurves, TransitionPlan};
 
-/// Bars of A that play against B's, and the ones before that ease A's
-/// speed from 1 to the first bar's.
-pub const MIX_BARS: usize = 8;
+use crate::phrase;
+use crate::record::EndBeats;
+use crate::style::{HighSwap, Style};
+
+/// Bars before the mix that ease A's speed from 1 to the first bar's.
 pub const RAMP_BARS: usize = 2;
 /// A's speed stays within this of 1.
 pub const MAX_TEMPO_SHIFT: f64 = 0.06;
@@ -26,6 +32,10 @@ pub const MAX_BAR_STEP: f64 = 0.02;
 /// Seconds between curve samples.
 pub const STEP: f64 = 0.05;
 pub const BASS_CUT_DB: f32 = -24.;
+/// Where A's highs end up once B's have taken over.
+pub const HIGH_CUT_DB: f32 = -12.;
+/// A's high-pass corner before the sweep, below anything audible.
+const SWEEP_FLOOR_HZ: f32 = 20.;
 
 const BANDS: Bands = Bands {
     high_hz: 4_000.,
@@ -48,8 +58,22 @@ struct Mix {
 }
 
 impl Mix {
+    fn bars(&self) -> usize {
+        self.speeds.len()
+    }
+
     fn length(&self) -> f64 {
-        self.edges[MIX_BARS]
+        self.edges[self.bars()]
+    }
+
+    /// Where bass, mids and highs change hands: halfway through the bars.
+    fn swap(&self) -> f64 {
+        self.edges[self.bars() / 2]
+    }
+
+    /// 0 until the ramp is over, then 0..1 across the mix bars.
+    fn fade(&self, t: f64) -> f64 {
+        ((t - self.ramp) / (self.length() - self.ramp)).clamp(0., 1.)
     }
 
     /// Seconds of A played by output time `t`, past `start`; speed 1 before
@@ -71,7 +95,7 @@ impl Mix {
             }
             played += speed * (end - self.edges[k]);
         }
-        played + self.speeds[MIX_BARS - 1] * (t - self.length())
+        played + self.speeds[self.bars() - 1] * (t - self.length())
     }
 
     /// A's speed averaged over one step around `t`: the engine
@@ -88,27 +112,33 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
     values.get(values.len() / 2).copied()
 }
 
-/// Lines up the bars, or `None` when they cannot be matched within the
-/// tempo limits. `a` and `b` are downbeats in seconds into their tracks,
-/// ascending: A's last ones, B's first ones.
-fn align(a: &[f64], b: &[f64]) -> Option<Mix> {
-    if a.len() <= MIX_BARS {
-        return None;
-    }
-    let m = a.len() - 1 - MIX_BARS;
+/// Where B's mix bars start: its first bar after the ramp.
+struct Entry {
+    ramp: f64,
+    bar: usize,
+}
 
+fn entry(b: &[f64]) -> Option<Entry> {
     let bar_b = median(b.windows(2).map(|pair| pair[1] - pair[0]).collect())?;
     if bar_b <= 0. {
         return None;
     }
     let ramp = RAMP_BARS as f64 * bar_b;
-    let j0 = b.iter().position(|&time| time >= ramp)?;
-    if b.len() <= j0 + MIX_BARS {
+    let bar = b.iter().position(|&time| time >= ramp)?;
+    Some(Entry { ramp, bar })
+}
+
+/// Lines up A's bars `m..m + bars` with B's from `entry`, or `None` when
+/// they cannot be matched within the tempo limits. `a` and `b` are
+/// downbeats in seconds into their tracks, ascending.
+fn align(a: &[f64], b: &[f64], m: usize, bars: usize, entry: &Entry) -> Option<Mix> {
+    let j0 = entry.bar;
+    if a.len() <= m + bars || b.len() <= j0 + bars {
         return None;
     }
 
-    let mut speeds: Vec<f64> = Vec::with_capacity(MIX_BARS);
-    for k in 0..MIX_BARS {
+    let mut speeds: Vec<f64> = Vec::with_capacity(bars);
+    for k in 0..bars {
         let a_bar = a[m + k + 1] - a[m + k];
         let b_bar = b[j0 + k + 1] - b[j0 + k];
         if a_bar <= 0. || b_bar <= 0. {
@@ -128,6 +158,7 @@ fn align(a: &[f64], b: &[f64]) -> Option<Mix> {
         speeds.push(speed);
     }
 
+    let ramp = entry.ramp;
     let start = a[m] - ramp * (1. + speeds[0]) / 2.;
     if start < 0. {
         return None;
@@ -138,75 +169,124 @@ fn align(a: &[f64], b: &[f64]) -> Option<Mix> {
         entry: b[j0] - ramp,
         ramp,
         speeds,
-        edges: (0..=MIX_BARS).map(|k| ramp + b[j0 + k] - b[j0]).collect(),
+        edges: (0..=bars).map(|k| ramp + b[j0 + k] - b[j0]).collect(),
     })
 }
 
+/// A plan and what it was made of, for the log and the key check.
+pub struct Planned {
+    pub plan: TransitionPlan,
+    pub bars: usize,
+    /// A's mean speed across the mix bars.
+    pub speed: f64,
+    /// How many bars of A are left out after the mix.
+    pub cut_bars: usize,
+}
+
 /// The plan for mixing out of A's tail into B's head, or `None`.
-pub fn plan(a: &[f64], b: &[f64]) -> Option<TransitionPlan> {
-    let mix = align(a, b)?;
+pub fn plan(a: &EndBeats, b: &EndBeats, style: &Style) -> Option<Planned> {
+    let entry = entry(&b.downbeats)?;
+    for bars in phrase::lengths(a, b, entry.bar, style) {
+        for m in phrase::starts(a, bars, style.phrases) {
+            let Some(mix) = align(&a.downbeats, &b.downbeats, m, bars, &entry) else {
+                continue;
+            };
+            return Some(Planned {
+                plan: curves(&mix, style),
+                bars,
+                speed: mix.speeds.iter().sum::<f64>() / bars as f64,
+                cut_bars: a.downbeats.len() - 1 - (m + bars),
+            });
+        }
+    }
+    None
+}
+
+/// A: fades out on the beat, its bass gone at the swap, then its highs,
+/// its high-pass sweeping up all the while.
+fn outgoing(mix: &Mix, times: &[f64], style: &Style) -> DeckCurves {
+    let swap = mix.swap();
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let after_swap = |t: f64| ((t - swap) / (mix.length() - swap)).clamp(0., 1.) as f32;
+
+    DeckCurves {
+        volume: times
+            .iter()
+            .map(|&t| (mix.fade(t) * quarter).cos() as f32)
+            .collect(),
+        speed: times.iter().map(|&t| mix.speed(t) as f32).collect(),
+        high_db: times
+            .iter()
+            .map(|&t| match style.high_swap {
+                HighSwap::On => HIGH_CUT_DB * after_swap(t),
+                HighSwap::Off => 0.,
+            })
+            .collect(),
+        mid_db: vec![0.; times.len()],
+        bass_db: times
+            .iter()
+            .map(|&t| if t < swap { 0. } else { BASS_CUT_DB })
+            .collect(),
+        highpass_hz: style.sweep_hz.map(|top| {
+            times
+                .iter()
+                .map(|&t| SWEEP_FLOOR_HZ * (top / SWEEP_FLOOR_HZ).powf(mix.fade(t) as f32))
+                .collect()
+        }),
+    }
+}
+
+/// B: fades in with its bass cut and its mids dipped, so its highs come
+/// first; the mids rise over the bar before the swap, the bass comes at it.
+fn incoming(mix: &Mix, times: &[f64], style: &Style) -> DeckCurves {
+    let swap = mix.swap();
+    let rise = mix.edges[mix.bars() / 2 - 1];
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let dipped = |t: f64| ((swap - t) / (swap - rise)).clamp(0., 1.) as f32;
+
+    DeckCurves {
+        volume: times
+            .iter()
+            .map(|&t| (mix.fade(t) * quarter).sin() as f32)
+            .collect(),
+        speed: vec![1.; times.len()],
+        high_db: vec![0.; times.len()],
+        mid_db: times
+            .iter()
+            .map(|&t| style.mid_dip_db * dipped(t))
+            .collect(),
+        bass_db: times
+            .iter()
+            .map(|&t| if t < swap { BASS_CUT_DB } else { 0. })
+            .collect(),
+        highpass_hz: None,
+    }
+}
+
+fn curves(mix: &Mix, style: &Style) -> TransitionPlan {
     let length = mix.length();
     let samples = (length / STEP).ceil() as usize + 1;
     let times: Vec<f64> = (0..samples).map(|i| i as f64 * STEP).collect();
-    let swap = mix.edges[MIX_BARS / 2];
-    let quarter = std::f64::consts::FRAC_PI_2;
 
-    // Fade position: 0 until A is the only one left to ramp, then 0..1 over the mix bars.
-    let fade = |t: f64| ((t - mix.ramp) / (length - mix.ramp)).clamp(0., 1.);
-    let bass = |t: f64, before: f32, after: f32| if t < swap { before } else { after };
-    let flat = vec![0.; samples];
-
-    let deck = |volume: Vec<f32>, speed: Vec<f32>, bass_db: Vec<f32>| DeckCurves {
-        volume,
-        speed,
-        high_db: flat.clone(),
-        mid_db: flat.clone(),
-        bass_db,
-        highpass_hz: None,
-    };
-
-    Some(TransitionPlan {
+    TransitionPlan {
         start: mix.start,
         length,
         entry: mix.entry,
         step: STEP,
         bands: BANDS,
-        outgoing: deck(
-            times
-                .iter()
-                .map(|&t| {
-                    if t < mix.ramp {
-                        1.
-                    } else {
-                        (fade(t) * quarter).cos() as f32
-                    }
-                })
-                .collect(),
-            times.iter().map(|&t| mix.speed(t) as f32).collect(),
-            times.iter().map(|&t| bass(t, 0., BASS_CUT_DB)).collect(),
-        ),
-        incoming: deck(
-            times
-                .iter()
-                .map(|&t| {
-                    if t < mix.ramp {
-                        0.
-                    } else {
-                        (fade(t) * quarter).sin() as f32
-                    }
-                })
-                .collect(),
-            vec![1.; samples],
-            times.iter().map(|&t| bass(t, BASS_CUT_DB, 0.)).collect(),
-        ),
-    })
+        outgoing: outgoing(mix, &times, style),
+        incoming: incoming(mix, &times, style),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::{Bars, Phrases};
 
     const MATCH_TOLERANCE: f64 = 0.005;
+    const BARS: usize = 8;
+    const FLAT_DB: f32 = -10.;
 
     /// Downbeats `count` bars from `first`, bar length `bar` wobbling by
     /// up to `wobble` as a share, deterministically.
@@ -221,12 +301,36 @@ mod tests {
             .collect()
     }
 
-    fn a_tail() -> Vec<f64> {
-        bars(200., 60. * 4. / 128., 0.005, 15)
+    fn grid(downbeats: Vec<f64>) -> EndBeats {
+        EndBeats {
+            bpm: 120.,
+            confidence: 1.,
+            residual_ms: 5.,
+            key: None,
+            loudness_db: vec![FLAT_DB; downbeats.len().saturating_sub(1)],
+            downbeats,
+        }
     }
 
-    fn b_head() -> Vec<f64> {
-        bars(0.5, 60. * 4. / 125., 0.005, 14)
+    fn a_tail() -> EndBeats {
+        grid(bars(200., 60. * 4. / 128., 0.005, 15))
+    }
+
+    fn b_head() -> EndBeats {
+        grid(bars(0.5, 60. * 4. / 125., 0.005, 14))
+    }
+
+    /// Eight bars at A's very end, as before phrases.
+    fn fixed() -> Style {
+        Style {
+            bars: Bars::Fixed(BARS),
+            phrases: Phrases::Ignore,
+            ..Style::default()
+        }
+    }
+
+    fn plan_of(a: &EndBeats, b: &EndBeats) -> Option<TransitionPlan> {
+        plan(a, b, &fixed()).map(|planned| planned.plan)
     }
 
     /// Seconds of A the engine plays by output time `t`: linear
@@ -249,23 +353,13 @@ mod tests {
         sum
     }
 
-    #[test]
-    fn a_downbeats_land_on_b_downbeats() {
-        let (a, b) = (a_tail(), b_head());
-        let plan = plan(&a, &b).expect("a plan");
-        let m = a.len() - 1 - MIX_BARS;
-        let bar_b = {
-            let mut bars: Vec<f64> = b.windows(2).map(|p| p[1] - p[0]).collect();
-            bars.sort_by(|x, y| x.total_cmp(y));
-            bars[bars.len() / 2]
-        };
-        let ramp = RAMP_BARS as f64 * bar_b;
-        let j0 = b.iter().position(|&t| t >= ramp).expect("j0");
-
+    fn assert_lands(a: &[f64], b: &[f64], plan: &TransitionPlan, m: usize, bars: usize) {
+        let entry = entry(b).expect("an entry");
+        let j0 = entry.bar;
         assert!(plan.start >= 0.);
-        assert!((plan.entry - (b[j0] - ramp)).abs() < 1e-9);
-        for k in 0..=MIX_BARS {
-            let output = ramp + b[j0 + k] - b[j0];
+        assert!((plan.entry - (b[j0] - entry.ramp)).abs() < 1e-9);
+        for k in 0..=bars {
+            let output = entry.ramp + b[j0 + k] - b[j0];
             let played = plan.start + integrate(&plan.outgoing.speed, output);
             assert!(
                 (played - a[m + k]).abs() < MATCH_TOLERANCE,
@@ -276,8 +370,21 @@ mod tests {
     }
 
     #[test]
+    fn a_downbeats_land_on_b_downbeats() {
+        let (a, b) = (a_tail(), b_head());
+        let plan = plan_of(&a, &b).expect("a plan");
+        assert_lands(
+            &a.downbeats,
+            &b.downbeats,
+            &plan,
+            a.downbeats.len() - 1 - BARS,
+            BARS,
+        );
+    }
+
+    #[test]
     fn every_curve_has_one_length() {
-        let plan = plan(&a_tail(), &b_head()).expect("a plan");
+        let plan = plan_of(&a_tail(), &b_head()).expect("a plan");
         let samples = plan.outgoing.volume.len();
         assert!(plan.length > 0. && samples as f64 * STEP >= plan.length);
         for deck in [&plan.outgoing, &plan.incoming] {
@@ -287,11 +394,13 @@ mod tests {
             assert_eq!(deck.mid_db.len(), samples);
             assert_eq!(deck.bass_db.len(), samples);
         }
+        let sweep = plan.outgoing.highpass_hz.as_ref().expect("a sweep");
+        assert_eq!(sweep.len(), samples);
     }
 
     #[test]
     fn the_fade_and_the_bass_swap_hand_over() {
-        let plan = plan(&a_tail(), &b_head()).expect("a plan");
+        let plan = plan_of(&a_tail(), &b_head()).expect("a plan");
         let last = plan.outgoing.volume.len() - 1;
         assert_eq!(plan.outgoing.volume[0], 1.);
         assert_eq!(plan.incoming.volume[0], 0.);
@@ -304,9 +413,96 @@ mod tests {
     }
 
     #[test]
+    fn b_mids_dip_until_the_swap_and_a_highs_leave_after_it() {
+        let style = fixed();
+        let plan = plan_of(&a_tail(), &b_head()).expect("a plan");
+        let last = plan.outgoing.volume.len() - 1;
+        let swap = plan
+            .incoming
+            .bass_db
+            .iter()
+            .position(|&db| db == 0.)
+            .expect("a swap");
+
+        assert_eq!(plan.incoming.mid_db[0], style.mid_dip_db);
+        assert_eq!(plan.incoming.mid_db[swap], 0.);
+        assert!(
+            plan.incoming.mid_db[swap - 1] > style.mid_dip_db,
+            "rises before the swap"
+        );
+        assert_eq!(plan.outgoing.high_db[swap - 1], 0., "full until the swap");
+        assert!((plan.outgoing.high_db[last] - HIGH_CUT_DB).abs() < 1e-6);
+        assert!(plan.incoming.high_db.iter().all(|&db| db == 0.));
+    }
+
+    #[test]
+    fn a_high_pass_sweeps_up_to_the_setting() {
+        let plan = plan_of(&a_tail(), &b_head()).expect("a plan");
+        let sweep = plan.outgoing.highpass_hz.expect("a sweep");
+        let top = fixed().sweep_hz.expect("a top");
+        assert_eq!(sweep[0], SWEEP_FLOOR_HZ);
+        assert!((sweep[sweep.len() - 1] - top).abs() < 1e-3);
+        assert!(sweep.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(plan.incoming.highpass_hz.is_none());
+    }
+
+    #[test]
+    fn switched_off_shaping_leaves_the_bands_flat() {
+        let style = Style {
+            sweep_hz: None,
+            mid_dip_db: 0.,
+            high_swap: HighSwap::Off,
+            ..fixed()
+        };
+        let plan = plan(&a_tail(), &b_head(), &style).expect("a plan").plan;
+        assert!(plan.outgoing.highpass_hz.is_none());
+        assert!(plan.incoming.mid_db.iter().all(|&db| db == 0.));
+        assert!(plan.outgoing.high_db.iter().all(|&db| db == 0.));
+    }
+
+    #[test]
+    fn a_mix_starts_at_a_outro_and_lands_there() {
+        // 24 bars of A, quiet from bar 12: the 8-bar mix starts there and
+        // leaves A's last 4 bars out.
+        let mut a = grid(bars(200., 1.875, 0., 25));
+        for loudness in a.loudness_db.iter_mut().skip(12) {
+            *loudness = FLAT_DB - 10.;
+        }
+        let b = grid(bars(0.5, 1.875, 0., 14));
+        let style = Style {
+            phrases: Phrases::Follow,
+            ..fixed()
+        };
+
+        let planned = plan(&a, &b, &style).expect("a plan");
+        assert_eq!((planned.bars, planned.cut_bars), (BARS, 4));
+        assert_lands(&a.downbeats, &b.downbeats, &planned.plan, 12, BARS);
+    }
+
+    #[test]
+    fn a_shorter_mix_is_tried_when_the_tail_is_too_short() {
+        // B starts quiet, so a long mix comes first; A has 6 bars for it.
+        let a = grid(bars(200., 1.875, 0., 7));
+        let mut b = grid(bars(0.5, 1.875, 0., 14));
+        for loudness in b.loudness_db.iter_mut().take(6) {
+            *loudness = FLAT_DB - 10.;
+        }
+        let style = Style {
+            phrases: Phrases::Ignore,
+            ..Style::default()
+        };
+        let entry = entry(&b.downbeats).expect("an entry");
+        assert_eq!(phrase::lengths(&a, &b, entry.bar, &style)[0], 16);
+
+        let planned = plan(&a, &b, &style).expect("a plan");
+        assert_eq!(planned.bars, 4);
+        assert!((planned.speed - 1.).abs() < 1e-9);
+    }
+
+    #[test]
     fn a_tempo_beyond_the_limit_is_refused() {
-        let slow_b = bars(0.5, 60. * 4. / 110., 0., 14);
-        assert!(plan(&a_tail(), &slow_b).is_none());
+        let slow_b = grid(bars(0.5, 60. * 4. / 110., 0., 14));
+        assert!(plan_of(&a_tail(), &slow_b).is_none());
     }
 
     #[test]
@@ -315,22 +511,23 @@ mod tests {
         for time in a.iter_mut().skip(12) {
             *time += 0.1;
         }
-        let b = bars(0.5, 1.875, 0., 14);
-        assert!(plan(&a, &b).is_none());
-        assert!(plan(&bars(200., 1.875, 0., 15), &b).is_some());
+        let b = grid(bars(0.5, 1.875, 0., 14));
+        assert!(plan_of(&grid(a), &b).is_none());
+        assert!(plan_of(&grid(bars(200., 1.875, 0., 15)), &b).is_some());
     }
 
     #[test]
     fn too_few_bars_are_refused() {
         let b = b_head();
-        assert!(plan(&a_tail()[..MIX_BARS], &b).is_none());
-        assert!(plan(&a_tail(), &b[..MIX_BARS + 2]).is_none());
-        assert!(plan(&a_tail(), &[]).is_none());
+        let short = |grid_of: &EndBeats, count: usize| grid(grid_of.downbeats[..count].to_vec());
+        assert!(plan_of(&short(&a_tail(), BARS), &b).is_none());
+        assert!(plan_of(&a_tail(), &short(&b, BARS + 2)).is_none());
+        assert!(plan_of(&a_tail(), &grid(vec![])).is_none());
     }
 
     #[test]
     fn a_start_before_the_track_is_refused() {
-        let a = bars(2., 60. * 4. / 128., 0.005, MIX_BARS + 1);
-        assert!(plan(&a, &b_head()).is_none());
+        let a = grid(bars(2., 60. * 4. / 128., 0.005, BARS + 1));
+        assert!(plan_of(&a, &b_head()).is_none());
     }
 }

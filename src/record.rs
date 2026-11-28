@@ -2,18 +2,27 @@
 //!
 //! ```text
 //! u8 version | u8 kind (0 failed, 1 beats)
-//!   kind 1:  f32 bpm | f32 confidence | f32 residual_ms | u8 n | n x f64 downbeat
+//!   kind 1:  f32 bpm | f32 confidence | f32 residual_ms | u8 key (255 none)
+//!            | u8 n | n x f64 downbeat | max(n - 1, 0) x f32 bar loudness
 //! ```
 //! All little endian. A value of another version or a damaged one decodes to
 //! `None`, so the track is analysed again.
 
+use crate::key::Key;
+
 /// Bump when the analysis changes, so old values are redone.
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const KIND_FAILED: u8 = 0;
 const KIND_BEATS: u8 = 1;
 const HEADER_LEN: usize = 2;
-const BEATS_HEAD_LEN: usize = HEADER_LEN + 3 * 4 + 1;
+const BEATS_HEAD_LEN: usize = HEADER_LEN + 3 * 4 + 2;
 const SECONDS_LEN: usize = 8;
+const LOUDNESS_LEN: usize = 4;
+const NO_KEY: u8 = u8::MAX;
+/// Offsets into what follows the header.
+const KEY_AT: usize = 12;
+const COUNT_AT: usize = 13;
+const TIMES_AT: usize = 14;
 
 /// The beat grid at one end of a track.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,8 +30,11 @@ pub struct EndBeats {
     pub bpm: f32,
     pub confidence: f32,
     pub residual_ms: f32,
+    pub key: Option<Key>,
     /// Seconds into the track, ascending.
     pub downbeats: Vec<f64>,
+    /// RMS in dBFS of each bar, from one downbeat to the next.
+    pub loudness_db: Vec<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,14 +50,21 @@ pub fn encode(cached: &Cached) -> Vec<u8> {
         Cached::Beats(beats) => beats,
     };
 
-    let mut out = Vec::with_capacity(BEATS_HEAD_LEN + beats.downbeats.len() * SECONDS_LEN);
+    let bars = beats.downbeats.len().saturating_sub(1);
+    let mut out = Vec::with_capacity(
+        BEATS_HEAD_LEN + beats.downbeats.len() * SECONDS_LEN + bars * LOUDNESS_LEN,
+    );
     out.extend([VERSION, KIND_BEATS]);
     out.extend(beats.bpm.to_le_bytes());
     out.extend(beats.confidence.to_le_bytes());
     out.extend(beats.residual_ms.to_le_bytes());
+    out.push(beats.key.map_or(NO_KEY, Key::code));
     out.push(beats.downbeats.len() as u8);
     for time in &beats.downbeats {
         out.extend(time.to_le_bytes());
+    }
+    for loudness in beats.loudness_db.iter().take(bars) {
+        out.extend(loudness.to_le_bytes());
     }
     out
 }
@@ -66,9 +85,11 @@ pub fn decode(bytes: &[u8]) -> Option<Cached> {
 
 fn decode_beats(rest: &[u8]) -> Option<EndBeats> {
     let float = |at: usize| Some(f32::from_le_bytes(rest.get(at..at + 4)?.try_into().ok()?));
-    let count = *rest.get(12)? as usize;
-    let times = rest.get(13..)?;
-    if times.len() != count * SECONDS_LEN {
+    let count = *rest.get(COUNT_AT)? as usize;
+    let bars = count.saturating_sub(1);
+    let times = rest.get(TIMES_AT..TIMES_AT + count * SECONDS_LEN)?;
+    let loudness = rest.get(TIMES_AT + count * SECONDS_LEN..)?;
+    if loudness.len() != bars * LOUDNESS_LEN {
         return None;
     }
 
@@ -76,11 +97,18 @@ fn decode_beats(rest: &[u8]) -> Option<EndBeats> {
         bpm: float(0)?,
         confidence: float(4)?,
         residual_ms: float(8)?,
+        key: Key::from_code(*rest.get(KEY_AT)?),
         downbeats: times
             .as_chunks::<SECONDS_LEN>()
             .0
             .iter()
             .map(|chunk| f64::from_le_bytes(*chunk))
+            .collect(),
+        loudness_db: loudness
+            .as_chunks::<LOUDNESS_LEN>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk))
             .collect(),
     })
 }
@@ -94,13 +122,29 @@ mod tests {
             bpm: 127.5,
             confidence: 0.75,
             residual_ms: 4.25,
+            key: Some(Key {
+                tonic: 9,
+                mode: crate::key::Mode::Minor,
+            }),
             downbeats: vec![10.5, 12.375, 14.25],
+            loudness_db: vec![-14.5, -12.],
         }
     }
 
     #[test]
     fn beats_round_trip() {
         let cached = Cached::Beats(beats());
+        assert_eq!(decode(&encode(&cached)), Some(cached));
+    }
+
+    #[test]
+    fn no_key_and_no_bars_round_trip() {
+        let cached = Cached::Beats(EndBeats {
+            key: None,
+            downbeats: vec![],
+            loudness_db: vec![],
+            ..beats()
+        });
         assert_eq!(decode(&encode(&cached)), Some(cached));
     }
 
