@@ -12,7 +12,9 @@ mod record;
 mod style;
 
 use kopuz_plugin_sdk::info;
-use kopuz_plugin_sdk::integration::{Integration, Settings, Song, TransitionPlan};
+use kopuz_plugin_sdk::integration::{
+    Integration, Settings, Song, TransitionAnswer, TransitionPlan,
+};
 
 use analysis::{beats_at, trusted};
 use host::{End, Host, Wasm};
@@ -111,14 +113,18 @@ impl Integration for BeatMix {
 
     /// An audio error means the track has no copy on disk yet: no plan, and
     /// the daemon crossfades as usual.
-    fn transition(&self, outgoing: Song, incoming: Song) -> Result<Option<TransitionPlan>, String> {
-        match transition_with(&Wasm, &self.style, &outgoing, &incoming) {
-            Ok(plan) => Ok(plan),
+    fn transition(&self, outgoing: Song, incoming: Song) -> Result<TransitionAnswer, String> {
+        let plan = match transition_with(&Wasm, &self.style, &outgoing, &incoming) {
+            Ok(plan) => plan,
             Err(error) => {
                 info!("beatmix: no plan for {}: {error}", incoming.title);
-                Ok(None)
+                None
             }
-        }
+        };
+        Ok(TransitionAnswer {
+            plan,
+            again_ms: None,
+        })
     }
 }
 
