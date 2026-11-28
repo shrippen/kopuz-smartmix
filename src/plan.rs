@@ -306,6 +306,7 @@ mod tests {
             bpm: 120.,
             confidence: 1.,
             residual_ms: 5.,
+            downbeat_confidence: 1.,
             key: None,
             loudness_db: vec![FLAT_DB; downbeats.len().saturating_sub(1)],
             downbeats,

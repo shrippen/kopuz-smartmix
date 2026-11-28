@@ -165,6 +165,7 @@ mod tests {
             bpm: 120.,
             confidence: 1.,
             residual_ms: 5.,
+            downbeat_confidence: 1.,
             key: None,
             downbeats: (0..=loudness.len()).map(|i| i as f64).collect(),
             loudness_db: loudness,

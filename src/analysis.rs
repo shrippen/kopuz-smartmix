@@ -31,10 +31,12 @@ pub const CONFIRMED_MIN: f32 = 0.2;
 const TAG_TOLERANCE: f32 = 0.02;
 /// Tempos the tag may state at half or double time.
 const TAG_MULTIPLES: [f32; 3] = [0.5, 1., 2.];
+/// Below this the bar's first beat may be its second, which puts kick on snare.
+pub const DOWNBEAT_MIN: f32 = 0.1;
 /// Each track has a head and a tail entry.
 const ENTRIES_PER_TRACK: u32 = 2;
 /// Bumped together with `record::VERSION`'s format.
-const KEY_PREFIX: &str = "v2";
+const KEY_PREFIX: &str = "v1";
 /// Loudness of a bar with no signal, so the log stays finite.
 const QUIET_DB: f32 = -120.;
 
@@ -81,7 +83,11 @@ fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
         End::Head => span.start..span.end.min(span.start + longest),
     };
 
-    let found = beat::analyze(&clip.samples[segment.clone()], clip.rate)?;
+    let edge = match end {
+        End::Tail => beat::Edge::End,
+        End::Head => beat::Edge::Start,
+    };
+    let found = beat::analyze(&clip.samples[segment.clone()], clip.rate, edge)?;
     let origin = clip.offset + segment.start as f64 / clip.rate as f64;
     let times: Vec<f64> = found.downbeats.iter().map(|t| origin + t).collect();
     let kept = match end {
@@ -93,6 +99,7 @@ fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
         bpm: found.bpm,
         confidence: found.confidence,
         residual_ms: found.residual_ms,
+        downbeat_confidence: found.downbeat_confidence,
         key: key::detect(&clip.samples[segment], clip.rate),
         loudness_db: bar_loudness(clip, kept),
         downbeats: kept.to_vec(),
@@ -133,10 +140,13 @@ pub fn beats_at<H: Host>(
     Ok(beats)
 }
 
-/// Whether `beats` can be trusted: a tempo the tag confirms needs little
-/// confidence, a contradicted one none is enough, and a track with no tag
-/// has to sound steady on its own.
+/// Whether `beats` can be trusted: its bars must be sure, a tempo the tag
+/// confirms needs little confidence, a contradicted one none is enough, and
+/// a track with no tag has to sound steady on its own.
 pub fn trusted(beats: &EndBeats, tag: Option<f32>) -> bool {
+    if beats.downbeat_confidence < DOWNBEAT_MIN {
+        return false;
+    }
     let Some(tag) = tag.filter(|tag| *tag > 0.) else {
         return beats.confidence >= beat::CONFIDENT;
     };
@@ -234,6 +244,7 @@ mod tests {
             bpm,
             confidence,
             residual_ms: 5.,
+            downbeat_confidence: 1.,
             key: None,
             downbeats: vec![],
             loudness_db: vec![],
@@ -330,7 +341,7 @@ mod tests {
         }));
         host.store
             .borrow_mut()
-            .insert("v2:head:t1".into(), vec![0, 1]);
+            .insert("v1:head:t1".into(), vec![0, 1]);
 
         assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
         assert_eq!(host.excerpts.get(), 1);
@@ -348,6 +359,16 @@ mod tests {
     fn a_contradicting_tag_rejects() {
         assert!(!trusted(&beats(140., 0.9), Some(128.)));
         assert!(!trusted(&beats(131., 0.9), Some(128.)));
+    }
+
+    #[test]
+    fn unsure_bars_are_not_trusted() {
+        let unsure = EndBeats {
+            downbeat_confidence: DOWNBEAT_MIN - 0.01,
+            ..beats(128., 0.9)
+        };
+        assert!(!trusted(&unsure, None));
+        assert!(!trusted(&unsure, Some(128.)));
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! u8 version | u8 kind (0 failed, 1 beats)
-//!   kind 1:  f32 bpm | f32 confidence | f32 residual_ms | u8 key (255 none)
+//!   kind 1:  f32 bpm | f32 confidence | f32 residual_ms
+//!            | f32 downbeat_confidence | u8 key (255 none)
 //!            | u8 n | n x f64 downbeat | max(n - 1, 0) x f32 bar loudness
 //! ```
 //! All little endian. A value of another version or a damaged one decodes to
@@ -11,18 +12,18 @@
 use crate::key::Key;
 
 /// Bump when the analysis changes, so old values are redone.
-const VERSION: u8 = 2;
+const VERSION: u8 = 1;
 const KIND_FAILED: u8 = 0;
 const KIND_BEATS: u8 = 1;
 const HEADER_LEN: usize = 2;
-const BEATS_HEAD_LEN: usize = HEADER_LEN + 3 * 4 + 2;
+const BEATS_HEAD_LEN: usize = HEADER_LEN + 4 * 4 + 2;
 const SECONDS_LEN: usize = 8;
 const LOUDNESS_LEN: usize = 4;
 const NO_KEY: u8 = u8::MAX;
 /// Offsets into what follows the header.
-const KEY_AT: usize = 12;
-const COUNT_AT: usize = 13;
-const TIMES_AT: usize = 14;
+const KEY_AT: usize = 16;
+const COUNT_AT: usize = 17;
+const TIMES_AT: usize = 18;
 
 /// The beat grid at one end of a track.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +31,8 @@ pub struct EndBeats {
     pub bpm: f32,
     pub confidence: f32,
     pub residual_ms: f32,
+    /// 0..=1, how sure the bar's first beat is; see `beat::Beats`.
+    pub downbeat_confidence: f32,
     pub key: Option<Key>,
     /// Seconds into the track, ascending.
     pub downbeats: Vec<f64>,
@@ -58,6 +61,7 @@ pub fn encode(cached: &Cached) -> Vec<u8> {
     out.extend(beats.bpm.to_le_bytes());
     out.extend(beats.confidence.to_le_bytes());
     out.extend(beats.residual_ms.to_le_bytes());
+    out.extend(beats.downbeat_confidence.to_le_bytes());
     out.push(beats.key.map_or(NO_KEY, Key::code));
     out.push(beats.downbeats.len() as u8);
     for time in &beats.downbeats {
@@ -97,6 +101,7 @@ fn decode_beats(rest: &[u8]) -> Option<EndBeats> {
         bpm: float(0)?,
         confidence: float(4)?,
         residual_ms: float(8)?,
+        downbeat_confidence: float(12)?,
         key: Key::from_code(*rest.get(KEY_AT)?),
         downbeats: times
             .as_chunks::<SECONDS_LEN>()
@@ -122,6 +127,7 @@ mod tests {
             bpm: 127.5,
             confidence: 0.75,
             residual_ms: 4.25,
+            downbeat_confidence: 0.5,
             key: Some(Key {
                 tonic: 9,
                 mode: crate::key::Mode::Minor,
