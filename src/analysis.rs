@@ -32,7 +32,7 @@ const TAG_TOLERANCE: f32 = 0.02;
 /// Tempos the tag may state at half or double time.
 const TAG_MULTIPLES: [f32; 3] = [0.5, 1., 2.];
 /// Below this the bar's first beat may be its second, which puts kick on snare.
-pub const DOWNBEAT_MIN: f32 = 0.1;
+pub const DOWNBEAT_MIN: f32 = 0.08;
 /// Each track has a head and a tail entry.
 const ENTRIES_PER_TRACK: u32 = 2;
 /// Bumped together with `record::VERSION`'s format.
