@@ -19,6 +19,12 @@ the next track. kopuz asks it through the `transition` export; the plugin answer
 - `kopuz-plugin.toml` – the manifest. Field labels and help follow kopuz's own settings:
   short options, one plain sentence. Permissions here must match the index entry.
 
+## Structure
+
+Building blocks, layers (who may call whom), where new things go and known deviations are
+in `ARCHITECTURE.md`, only there. Read it before new code; a change to the structure changes
+the file in the same PR.
+
 ## Depends on kopuz
 
 - `kopuz-plugin-sdk` is pinned to a commit of the fork `shrippen/kopuz`. The host APIs it
