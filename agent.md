@@ -10,14 +10,14 @@ A kopuz community plugin (WASM component, `wasm32-wasip2`) that plans the transi
 the next track. kopuz asks it through the `transition` export; the plugin answers a plan
 (deck curves sampled every `step`) and may ask to be asked again.
 
-- `src/` – the plugin: `lib.rs` (AudioMuse-AI first, else the local plan), `host.rs` (the
-  host calls behind a trait, so the logic runs natively against a fake), `analysis.rs`
-  (excerpts → stored beats), `grid.rs`, `phrase.rs`, `plan.rs`, `style.rs` (settings),
-  `key.rs`, `record.rs` (the stored analysis, format `v1`).
-- `beat/` – tempo, beats, downbeats and pitch classes of a mono PCM excerpt. No
-  dependencies, no I/O; the plugin is its only user.
 - `kopuz-plugin.toml` – the manifest. Field labels and help follow kopuz's own settings:
   short options, one plain sentence. Permissions here must match the index entry.
+
+## Structure
+
+Building blocks, layers (who may call whom), where new things go and known deviations are
+in `ARCHITECTURE.md`, only there. Read it before new code; a change to the structure changes
+the file in the same PR.
 
 ## Depends on kopuz
 
@@ -25,7 +25,6 @@ the next track. kopuz asks it through the `transition` export; the plugin answer
   uses (`audio`, `storage`, `audiomuse`, `library.tempos`, `transition-answer`,
   `default-phone`, `audio-if`) are proposed upstream (Kopuz-org/kopuz #1121–#1127). Once
   merged, point the SDK back at `Kopuz-org/kopuz` and update `Cargo.lock`.
-- kopuz holds only abstract host mechanics; anything about mixing belongs here.
 
 ## Checks
 
