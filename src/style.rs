@@ -13,6 +13,13 @@ const MID_DIPS_DB: [f32; 4] = [0., -3., -6., -9.];
 /// Mix lengths a person may fix, in bars.
 pub const FIXED_BARS: [usize; 3] = [4, 8, 16];
 
+/// Whose mids make room: B's until the swap, or A's while B comes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MidDip {
+    Incoming,
+    Outgoing,
+}
+
 /// Whether A's highs fade out in the second half, leaving B's hats alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HighSwap {
@@ -47,8 +54,9 @@ pub struct Style {
     pub keep: u32,
     /// Where A's high-pass ends, `None` for no sweep.
     pub sweep_hz: Option<f32>,
-    /// B's mid cut until the bass swap; 0 for none.
+    /// The mid cut; 0 for none.
     pub mid_dip_db: f32,
+    pub mid_dip: MidDip,
     pub high_swap: HighSwap,
     pub phrases: Phrases,
     pub bars: Bars,
@@ -61,6 +69,7 @@ impl Default for Style {
             keep: DEFAULT_KEEP,
             sweep_hz: Some(LIGHT_SWEEP_HZ),
             mid_dip_db: DEFAULT_MID_DIP_DB,
+            mid_dip: MidDip::Incoming,
             high_swap: HighSwap::On,
             phrases: Phrases::Follow,
             bars: Bars::Auto,
@@ -88,6 +97,10 @@ impl Style {
                 .and_then(|value| value.parse::<f32>().ok())
                 .filter(|db| MID_DIPS_DB.contains(db))
                 .unwrap_or(base.mid_dip_db),
+            mid_dip: match get("mid-dip-on") {
+                Some("playing") => MidDip::Outgoing,
+                _ => base.mid_dip,
+            },
             high_swap: match get("high-swap") {
                 Some("false") => HighSwap::Off,
                 _ => base.high_swap,
@@ -137,6 +150,7 @@ mod tests {
             ("max-analyses", "20"),
             ("sweep", "strong"),
             ("mid-dip", "-9"),
+            ("mid-dip-on", "playing"),
             ("high-swap", "false"),
             ("phrases", "false"),
             ("bars", "16"),
@@ -148,6 +162,7 @@ mod tests {
                 keep: 20,
                 sweep_hz: Some(STRONG_SWEEP_HZ),
                 mid_dip_db: -9.,
+                mid_dip: MidDip::Outgoing,
                 high_swap: HighSwap::Off,
                 phrases: Phrases::Ignore,
                 bars: Bars::Fixed(16),

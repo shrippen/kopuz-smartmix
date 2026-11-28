@@ -54,7 +54,7 @@ help = "A high-pass rising on the outgoing track, thinning it out as the next co
 
 [[integration.field]]
 key = "mid-dip"
-label = "Mids of the next track"
+label = "Mid cut"
 kind = "choice"
 default = "-6"
 options = [
@@ -63,7 +63,17 @@ options = [
     { value = "-6", label = "-6 dB" },
     { value = "-9", label = "-9 dB" },
 ]
-help = "How far the next track's mids stay down until the bass swap, so two voices do not collide."
+help = "How far the mids stay down, so two voices do not collide."
+
+[[integration.field]]
+key = "mid-dip-on"
+label = "Lower the mids of"
+kind = "choice"
+default = "next"
+options = [
+    { value = "next", label = "The next track, until the bass swap" },
+    { value = "playing", label = "The playing track, as the next comes in" },
+]
 
 [[integration.field]]
 key = "high-swap"

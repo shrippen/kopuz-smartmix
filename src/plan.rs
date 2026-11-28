@@ -10,7 +10,7 @@
 //! A volume       1 ---------\ cos fade ----------------------> 0
 //! B volume       0 ---------/ sin fade ----------------------> 1
 //! bass           A 0 dB, B -24 dB      | A -24 dB, B 0 dB
-//! B mids         dip ------------\ 0   |
+//! B mids         dip ------------\ 0   |   (or A mids 0 --> dip, held)
 //! A highs        0 dB                  | --------------------> -12 dB
 //! A high-pass    20 Hz ------ rising exponentially ----------> sweep
 //! ```
@@ -22,7 +22,7 @@ use kopuz_plugin_sdk::integration::{Bands, DeckCurves, TransitionPlan};
 use crate::grid;
 use crate::phrase;
 use crate::record::EndBeats;
-use crate::style::{HighSwap, Style};
+use crate::style::{HighSwap, MidDip, Style};
 
 /// Bars before the mix that ease A's speed from 1 to the first bar's.
 pub const RAMP_BARS: usize = 2;
@@ -205,11 +205,13 @@ pub fn plan(a: &EndBeats, b: &EndBeats, style: &Style) -> Option<Planned> {
 }
 
 /// A: fades out on the beat, its bass gone at the swap, then its highs,
-/// its high-pass sweeping up all the while.
+/// its high-pass sweeping up all the while; its mids make way for B's
+/// on their way to the swap when the style says so.
 fn outgoing(mix: &Mix, times: &[f64], style: &Style) -> DeckCurves {
     let swap = mix.swap();
     let quarter = std::f64::consts::FRAC_PI_2;
     let after_swap = |t: f64| ((t - swap) / (mix.length() - swap)).clamp(0., 1.) as f32;
+    let to_swap = |t: f64| ((t - mix.ramp) / (swap - mix.ramp)).clamp(0., 1.) as f32;
 
     DeckCurves {
         volume: times
@@ -224,7 +226,13 @@ fn outgoing(mix: &Mix, times: &[f64], style: &Style) -> DeckCurves {
                 HighSwap::Off => 0.,
             })
             .collect(),
-        mid_db: vec![0.; times.len()],
+        mid_db: times
+            .iter()
+            .map(|&t| match style.mid_dip {
+                MidDip::Outgoing => style.mid_dip_db * to_swap(t),
+                MidDip::Incoming => 0.,
+            })
+            .collect(),
         bass_db: times
             .iter()
             .map(|&t| if t < swap { 0. } else { BASS_CUT_DB })
@@ -255,7 +263,10 @@ fn incoming(mix: &Mix, times: &[f64], style: &Style) -> DeckCurves {
         high_db: vec![0.; times.len()],
         mid_db: times
             .iter()
-            .map(|&t| style.mid_dip_db * dipped(t))
+            .map(|&t| match style.mid_dip {
+                MidDip::Incoming => style.mid_dip_db * dipped(t),
+                MidDip::Outgoing => 0.,
+            })
             .collect(),
         bass_db: times
             .iter()
@@ -433,6 +444,30 @@ mod tests {
         assert_eq!(plan.outgoing.high_db[swap - 1], 0., "full until the swap");
         assert!((plan.outgoing.high_db[last] - HIGH_CUT_DB).abs() < 1e-6);
         assert!(plan.incoming.high_db.iter().all(|&db| db == 0.));
+    }
+
+    #[test]
+    fn the_playing_track_can_make_room_instead() {
+        let style = Style {
+            mid_dip: MidDip::Outgoing,
+            ..fixed()
+        };
+        let plan = plan(&a_tail(), &b_head(), &style).expect("a plan").plan;
+        let last = plan.outgoing.mid_db.len() - 1;
+        let swap = plan
+            .incoming
+            .bass_db
+            .iter()
+            .position(|&db| db == 0.)
+            .expect("a swap");
+
+        assert_eq!(plan.outgoing.mid_db[0], 0.);
+        assert_eq!(plan.outgoing.mid_db[swap], style.mid_dip_db);
+        assert_eq!(
+            plan.outgoing.mid_db[last], style.mid_dip_db,
+            "held to the end"
+        );
+        assert!(plan.incoming.mid_db.iter().all(|&db| db == 0.));
     }
 
     #[test]
