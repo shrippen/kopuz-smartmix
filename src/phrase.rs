@@ -26,6 +26,10 @@ const SHORT: usize = 4;
 const MEDIUM: usize = 8;
 const LONG: usize = 16;
 const LENGTHS: [usize; 3] = [SHORT, MEDIUM, LONG];
+/// Bars in a phrase; sections start on phrase lines.
+const PHRASE_BARS: usize = 8;
+/// How far off a phrase line a section start may be and still snap onto it.
+const SNAP_BARS: usize = 1;
 
 fn mean(values: &[f32]) -> f32 {
     values.iter().sum::<f32>() / values.len() as f32
@@ -44,13 +48,44 @@ fn step(loudness: &[f32], at: usize) -> Option<f32> {
 /// section is one start and not the bars around it too.
 fn sections(loudness: &[f32]) -> Vec<(usize, f32)> {
     let size = |at: Option<usize>| at.and_then(|at| step(loudness, at)).map_or(0., f32::abs);
-    (0..loudness.len())
+    let found: Vec<(usize, f32)> = (0..loudness.len())
         .filter_map(|at| Some((at, step(loudness, at)?)))
         .filter(|&(at, change)| {
             let here = change.abs();
             here >= SECTION_DB && here >= size(at.checked_sub(1)) && here > size(Some(at + 1))
         })
-        .collect()
+        .collect();
+    snapped(found)
+}
+
+/// `found` with each start a bar or so off a phrase line moved onto it.
+/// The phrase lines run every `PHRASE_BARS` from the clearest start, as an
+/// excerpt has no bar 1 of its own.
+///
+/// ```text
+/// bar      0       8       16      24
+/// lines    |       |       |       |
+/// found            ^ clearest  ^17 -> 16
+/// ```
+fn snapped(found: Vec<(usize, f32)>) -> Vec<(usize, f32)> {
+    let Some(&(anchor, _)) = found.iter().max_by(|x, y| x.1.abs().total_cmp(&y.1.abs())) else {
+        return found;
+    };
+    let mut out: Vec<(usize, f32)> = Vec::with_capacity(found.len());
+    for (at, change) in found {
+        let past = (at + PHRASE_BARS - anchor % PHRASE_BARS) % PHRASE_BARS;
+        let line = if past <= SNAP_BARS {
+            at.saturating_sub(past)
+        } else if PHRASE_BARS - past <= SNAP_BARS {
+            at + PHRASE_BARS - past
+        } else {
+            at
+        };
+        if out.iter().all(|&(taken, _)| taken != line) {
+            out.push((line, change));
+        }
+    }
+    out
 }
 
 /// The loudest `SIDE_BARS` run in `loudness`.
@@ -224,6 +259,14 @@ mod tests {
         let a = grid(levels(&[(LOUD, 20), (QUIET, 10)]));
         assert_eq!(starts(&a, SHORT, Phrases::Follow), vec![20, 30 - SHORT]);
         assert_eq!(starts(&a, SHORT, Phrases::Ignore), vec![30 - SHORT]);
+    }
+
+    #[test]
+    fn a_section_a_bar_off_the_phrase_grid_snaps_onto_it() {
+        // Loud from bar 8, quieter from bar 17: eight bars after the rise is
+        // bar 16, and the loudness step a bar late is that phrase's start.
+        let a = grid(levels(&[(QUIET, 8), (LOUD, 9), (LOUD - 6., 13)]));
+        assert_eq!(starts(&a, SHORT, Phrases::Follow), vec![16, 30 - SHORT]);
     }
 
     #[test]
