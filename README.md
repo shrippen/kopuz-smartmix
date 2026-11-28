@@ -1,0 +1,63 @@
+# Smart mix
+
+A [kopuz](https://kopuz.moe) plugin that mixes into the next track on the
+beat, the way a DJ would: tempos eased together, bars lined up, the bass
+handed over, the outgoing track filtered out.
+
+- With [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI) set up in
+  kopuz and both songs known to it, its plan plays.
+- Otherwise the plugin analyses the tracks on this device: tempo, beats,
+  downbeats, phrases and key. That downloads whole tracks and costs battery,
+  so on a phone it starts with AudioMuse-AI only.
+- Tracks without a steady beat (classical, jazz, choirs) and the tracks of
+  one album keep kopuz's own crossfade.
+
+## Install
+
+In kopuz, open **Settings → Plugins**, find **Smart mix** and install it.
+Then turn it on under **Settings → Connectivity**.
+
+It needs kopuz with plugin API 0.2 and the transition hooks it uses
+(`audio`, `storage`, `audiomuse`, `transition-answer`). Until those are in a
+kopuz release, it is not listed.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| Analysis | Auto, AudioMuse-AI only, or this device only |
+| Mix length | Auto (the next track's intro) or 4, 8, 16 bars |
+| Start at the outro | Begin where the outro starts, ending with the next intro |
+| Filter sweep | Thin out the playing track as the next comes in |
+| Mid cut, Mid cut on | Lower one track's mids so voices do not clash |
+| Hand over the highs | Fade the playing track's cymbals after the bass swap |
+| Keys | Mix any keys, or only matching ones |
+| Remembered tracks | How many analyses are kept |
+
+## Permissions
+
+`library = "read"` (tempo tags, AudioMuse-AI), `audio = "read"` (excerpts of
+the tracks to analyse), `storage = "own"` (analyses, so each track is
+analysed once). No network access.
+
+## Build
+
+```sh
+cargo test --workspace
+cargo build --release --target wasm32-wasip2
+```
+
+`beat/` is the analysis (tempo, beats, downbeats, pitch classes), plain Rust
+without dependencies; the plugin around it is `src/`.
+
+To build against a kopuz checkout that is not released yet, point the SDK at
+it in `.cargo/config.toml` (not committed):
+
+```toml
+[patch."https://github.com/Kopuz-org/kopuz"]
+kopuz-plugin-sdk = { path = "../kopuz/daemon/plugins/sdk" }
+```
+
+## License
+
+EUPL-1.2, like kopuz.

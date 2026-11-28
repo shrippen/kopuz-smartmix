@@ -1,13 +1,31 @@
+[workspace]
+members = [".", "beat"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.95.0"
+license = "EUPL-1.2"
+
+[workspace.lints.clippy]
+print_stdout = "deny"
+print_stderr = "deny"
+
+# Small beats fast: a plugin spends its time waiting on kopuz or the network.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
 [package]
 name = "kopuz-plugin-smartmix"
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Smart mix, a transition plugin: AudioMuse-AI's plan or its own, on the beat."
+description = "Smart mix, a kopuz transition plugin: AudioMuse-AI's plan or its own, on the beat."
 license.workspace = true
-repository.workspace = true
-homepage.workspace = true
-keywords.workspace = true
+repository = "https://github.com/shrippen/kopuz-smartmix"
 publish = false
 
 [lib]
@@ -17,5 +35,5 @@ crate-type = ["cdylib"]
 workspace = true
 
 [dependencies]
-kopuz-plugin-sdk = { path = "../sdk" }
-kopuz-beat = { path = "../../beat" }
+kopuz-plugin-sdk = { git = "https://github.com/Kopuz-org/kopuz" }
+kopuz-beat = { path = "beat" }
