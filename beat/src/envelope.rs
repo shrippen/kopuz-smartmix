@@ -27,6 +27,8 @@ pub(crate) struct Envelope {
     pub bass: Vec<f32>,
     /// Flux above `HIGH_HZ`, scaled to a mean of 1; marks backbeats.
     pub high: Vec<f32>,
+    /// The decimated signal, for the harmony at each beat.
+    pub samples: Vec<f32>,
 }
 
 /// `None` for silence.
@@ -62,6 +64,7 @@ pub(crate) fn compute(mono: &[f32], rate: u32) -> Option<Envelope> {
         onset,
         bass,
         high,
+        samples: full,
     })
 }
 

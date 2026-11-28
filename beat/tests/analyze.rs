@@ -572,3 +572,52 @@ fn a_bar_of_three_far_from_the_edge_leaves_the_edge_bars() {
         "downbeats after the slip off by {err:.3} s"
     );
 }
+
+/// Sustained chords, one per bar from each downbeat: C, F, G, A minor.
+fn add_chords(x: &mut [f32], rate: u32, downbeats: &[f64], bar: f64) {
+    const CHORDS: [[f32; 3]; 4] = [
+        [261.6, 329.6, 392.0],
+        [349.2, 440.0, 523.3],
+        [392.0, 493.9, 587.3],
+        [220.0, 261.6, 329.6],
+    ];
+    for (i, &at) in downbeats.iter().enumerate() {
+        let start = (at * rate as f64) as usize;
+        for n in 0..(bar * rate as f64) as usize {
+            let Some(s) = x.get_mut(start + n) else {
+                break;
+            };
+            let t = n as f32 / rate as f32;
+            let tone: f32 = CHORDS[i % 4]
+                .iter()
+                .map(|f| (std::f32::consts::TAU * f * t).sin())
+                .sum();
+            *s += 0.08 * tone;
+        }
+    }
+}
+
+#[test]
+fn chords_mark_the_first_beat_where_the_drums_cannot() {
+    // Kick on every beat, snare on 2 and 4: beat 1 and beat 3 drum alike,
+    // the chord changes only on 1.
+    let (bpm, rate) = (120.0, 22_050);
+    let (mut x, mut truth) = groove(bpm, rate, &[4; 36], &|_| 1.0);
+    let bar = 4.0 * 60.0 / bpm;
+    add_chords(&mut x, rate, &truth, bar);
+    // The tracker may mark the bar line after the last bar too.
+    truth.push(truth[truth.len() - 1] + bar);
+    let total = x.len() as f64 / rate as f64;
+    for seconds in [55.0, 50.0, 45.0, 40.0, 35.0] {
+        let from = ((total - seconds) * rate as f64) as usize;
+        let r = analyze(&x[from..], rate, Edge::End).expect("beats");
+        let offset = from as f64 / rate as f64;
+        let found: Vec<f64> = r.downbeats.iter().map(|d| d + offset).collect();
+        assert!(found.len() >= 15, "{seconds} s: {} downbeats", found.len());
+        let err = downbeat_error(&found, &truth, 0.0);
+        assert!(
+            err < BEAT_TOLERANCE_S,
+            "{seconds} s window: downbeat off by {err:.3} s"
+        );
+    }
+}

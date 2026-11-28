@@ -4,10 +4,12 @@
 //! ```text
 //! pcm -> decimate -> bass + broadband log-energy flux (onset envelope)
 //!     -> autocorrelation (tempo) -> pulse-train fit (beat grid)
-//!     -> bass against snare per beat parity, bass within it (downbeats, only for 4/4)
+//!     -> bass against snare per beat parity, chord changes within it
+//!        (downbeats, only for 4/4)
 //! ```
 
 mod bars;
+mod chroma;
 mod envelope;
 mod meter;
 mod peaks;
@@ -21,6 +23,7 @@ const MIN_SECONDS: f32 = 8.0;
 /// Fewer tracked beats than this give no tempo.
 const MIN_BEATS: usize = 4;
 use bars::BEATS_PER_BAR;
+pub use chroma::{PITCH_CLASSES, chroma};
 /// Confidence factor for music that is not in 4/4.
 const OFF_METER: f32 = 0.3;
 /// `Beats::confidence` at or above this is a steady tempo.
@@ -76,7 +79,7 @@ pub fn analyze(mono: &[f32], rate: u32, edge: Edge) -> Option<Beats> {
     let mut downbeats = Vec::new();
     let mut downbeat_confidence = 0.0;
     if meter::is_four(&env.onset, &frames) {
-        let start = bars::bar_start(&env.bass, &env.high, &frames, tempo.period as f64, edge);
+        let start = bars::bar_start(&env, &frames, tempo.period as f64, edge);
         downbeat_confidence = start.confidence;
         downbeats = beats
             .iter()

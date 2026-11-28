@@ -1,22 +1,14 @@
 //! The musical key of an excerpt, and whether two keys mix.
 //!
 //! ```text
-//! pcm -> Hann blocks -> Goertzel per semitone E2..E6 -> 12 pitch classes
+//! pcm -> beat::chroma (12 pitch classes)
 //!     -> correlate with the Krumhansl-Kessler profiles in all 24 keys -> best
 //! ```
 //! Keys mix when they sit next to each other on the Camelot wheel: the same
 //! key, its relative major or minor, or one fifth up or down.
 
-use std::f32::consts::PI;
+use beat::{PITCH_CLASSES, chroma};
 
-/// Samples per analysis block: 0.37 s at 11 kHz, fine enough to tell E2 from F2.
-const BLOCK: usize = 4_096;
-/// MIDI notes analysed, E2 to E6.
-const LOWEST_NOTE: u8 = 40;
-const HIGHEST_NOTE: u8 = 88;
-const A4_NOTE: f32 = 69.;
-const A4_HZ: f32 = 440.;
-const PITCH_CLASSES: usize = 12;
 /// A weaker fit than this to every profile leaves the key unknown.
 const MIN_FIT: f32 = 0.6;
 /// MIDI note 0 is a C, so a note's pitch class counts up from C.
@@ -98,51 +90,6 @@ impl Key {
     }
 }
 
-fn note_hz(note: u8) -> f32 {
-    A4_HZ * 2f32.powf((note as f32 - A4_NOTE) / PITCH_CLASSES as f32)
-}
-
-/// Magnitude of `frequency` in `block`, by the Goertzel recurrence.
-fn goertzel(block: &[f32], frequency: f32, rate: u32) -> f32 {
-    let coefficient = 2. * (2. * PI * frequency / rate as f32).cos();
-    let (mut s1, mut s2) = (0f32, 0f32);
-    for &sample in block {
-        let s0 = sample + coefficient * s1 - s2;
-        s2 = s1;
-        s1 = s0;
-    }
-    (s1 * s1 + s2 * s2 - coefficient * s1 * s2).max(0.).sqrt()
-}
-
-/// Energy per pitch class, each block weighted alike so loud passages do
-/// not outvote the rest.
-fn chroma(mono: &[f32], rate: u32) -> [f32; PITCH_CLASSES] {
-    let window: Vec<f32> = (0..BLOCK)
-        .map(|n| 0.5 - 0.5 * (2. * PI * n as f32 / BLOCK as f32).cos())
-        .collect();
-    let mut sum = [0f32; PITCH_CLASSES];
-    let mut block = vec![0f32; BLOCK];
-
-    for chunk in mono.as_chunks::<BLOCK>().0 {
-        for ((out, sample), weight) in block.iter_mut().zip(chunk).zip(&window) {
-            *out = sample * weight;
-        }
-
-        let mut classes = [0f32; PITCH_CLASSES];
-        for note in LOWEST_NOTE..=HIGHEST_NOTE {
-            classes[note as usize % PITCH_CLASSES] += goertzel(&block, note_hz(note), rate);
-        }
-        let total: f32 = classes.iter().sum();
-        if total <= f32::EPSILON {
-            continue;
-        }
-        for (sum, class) in sum.iter_mut().zip(classes) {
-            *sum += class / total;
-        }
-    }
-    sum
-}
-
 /// Pearson correlation of `chroma` with `profile` rotated to `tonic`.
 fn fit(chroma: &[f32; PITCH_CLASSES], profile: &[f32; PITCH_CLASSES], tonic: usize) -> f32 {
     let mean = |values: &mut dyn Iterator<Item = f32>| values.sum::<f32>() / PITCH_CLASSES as f32;
@@ -166,7 +113,7 @@ fn fit(chroma: &[f32; PITCH_CLASSES], profile: &[f32; PITCH_CLASSES], tonic: usi
 
 /// The key of `mono`, `None` when no key fits well (drums, noise, atonal).
 pub fn detect(mono: &[f32], rate: u32) -> Option<Key> {
-    let chroma = chroma(mono, rate);
+    let chroma = chroma(mono, rate as f32);
     let mut best: Option<(f32, Key)> = None;
     for (mode, profile) in [(Mode::Major, &MAJOR_PROFILE), (Mode::Minor, &MINOR_PROFILE)] {
         for tonic in 0..PITCH_CLASSES {
@@ -188,7 +135,16 @@ pub fn detect(mono: &[f32], rate: u32) -> Option<Key> {
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::PI;
+
     use super::*;
+
+    const A4_NOTE: f32 = 69.;
+    const A4_HZ: f32 = 440.;
+
+    fn note_hz(note: u8) -> f32 {
+        A4_HZ * 2f32.powf((note as f32 - A4_NOTE) / PITCH_CLASSES as f32)
+    }
 
     const RATE: u32 = 11_025;
     const C: u8 = 0;
