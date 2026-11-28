@@ -45,19 +45,21 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 ```
 
 - A block calls only blocks below it, never sideways into another step and never upwards.
+  Data blocks may use each other: a stored record holds a key from `key.rs`.
   `analysis.rs` and `plan.rs` do not know each other; `lib.rs` hands the one's result to the
   other.
 - Every host call goes through the trait in `host.rs`. Only `lib.rs` and `analysis.rs` hold
   a host; they take it as a parameter, so tests run them natively against a fake.
 - `plan.rs`, `phrase.rs`, `grid.rs`, `key.rs`, `record.rs` and `style.rs` are pure: values
   in, values out, no host, no clock, no state.
-- The SDK's data types (the plan, the settings) and its log macros may be used anywhere in
-  `src/`; they are not host calls and work natively.
+- The SDK's data types (the plan, the settings) may be used anywhere in `src/`. Logging
+  (`info!`, `warn!`) is the one host call allowed outside `host.rs`; native builds drop it.
 - `beat/` has no dependencies and no I/O and knows nothing of kopuz, the plugin or its
   settings. It never imports from `src/`.
 - kopuz holds only abstract mechanics (decode an excerpt, keep bytes, play curves).
   Anything about mixing is decided here, never proposed as host logic.
-- The plugin keeps no state between calls except what it writes to the host's store.
+- The plugin keeps no state between calls except its settings, read once when kopuz opens
+  it, and what it writes to the host's store.
 
 ## Where new things go
 
@@ -66,14 +68,13 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 | A new setting | `kopuz-plugin.toml` (field), `src/style.rs` (typed value, default), the block that reads it, the settings table in `README.md` |
 | How the mix sounds (fades, bass swap, filter, mids) | `src/plan.rs` |
 | Where the mix starts or how long it lasts | `src/phrase.rs` |
-| Which tracks are mixed at all (trust, key rule, AudioMuse-AI or local) | `src/lib.rs`; the trust threshold in `src/analysis.rs` |
+| Which tracks are mixed at all (trust, key rule, AudioMuse-AI or local) | `src/lib.rs`; the trust thresholds in `src/analysis.rs`, and `beat::CONFIDENT` for a track without a tempo tag |
 | Better tempo, beat or downbeat detection | `beat/` only |
 | Key detection or which keys go together | `src/key.rs` |
 | Store more per track | `src/record.rs` (raise the format version), the store key prefix in `src/analysis.rs` |
-| Use another host API | `src/host.rs` (trait, real host), the fakes in the tests of `src/lib.rs` and `src/analysis.rs`, the permission in `kopuz-plugin.toml` |
+| Use another host API | `src/host.rs` (trait, real host), the fakes in the tests of `src/lib.rs` and `src/analysis.rs`, the permission in `kopuz-plugin.toml` and its reason under "Permissions" in `README.md` |
 | Handle unsteady grids differently | `src/grid.rs` |
 
 ## Known deviations
 
-- `beat/tests/analyze.rs`, one test function nests five deep (limit four); listed in
-  `structure.baseline`. No `AUDIT.md` yet.
+None.
