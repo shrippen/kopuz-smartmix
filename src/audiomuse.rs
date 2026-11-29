@@ -514,9 +514,10 @@ impl<N: Net> Muse<N> {
     }
 
     /// The tempos AudioMuse-AI measured, where it has them.
-    pub fn tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
-        keys.iter()
-            .map(|key| self.tempos.get(key).copied())
+    pub fn tempos(&self, tracks: &[String]) -> Vec<Option<f32>> {
+        tracks
+            .iter()
+            .map(|track| self.tempos.get(track).copied())
             .collect()
     }
 }

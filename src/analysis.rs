@@ -2,7 +2,7 @@
 //! kept in the plugin's store so a track is analysed once.
 //!
 //! ```text
-//! store "v1:<end>:<key>" --hit--> grid
+//! store "v1:<end>:<track>" --hit--> grid
 //!        | miss
 //!        v
 //! excerpt 60 s -> trim silence -> 55 s next to the music -> beat::analyze
@@ -232,8 +232,8 @@ mod tests {
             Ok(())
         }
 
-        fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
-            Ok(vec![None; keys.len()])
+        fn tempos(&self, tracks: &[String]) -> Result<Vec<Option<f32>>, String> {
+            Ok(vec![None; tracks.len()])
         }
     }
 

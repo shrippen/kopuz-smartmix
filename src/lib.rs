@@ -75,8 +75,8 @@ fn transition_with<H: Host>(
     };
 
     // The file's tag first, else what AudioMuse-AI measured.
-    let keys = [outgoing.key.clone(), incoming.key.clone()];
-    let (tags, measured) = (host.tempos(&keys)?, host.audiomuse_tempos(&keys));
+    let tracks = [outgoing.track.clone(), incoming.track.clone()];
+    let (tags, measured) = (host.tempos(&tracks)?, host.audiomuse_tempos(&tracks));
     let tag = |index: usize| {
         let held = |found: &[Option<f32>]| found.get(index).copied().flatten();
         held(&tags).or_else(|| held(&measured))
@@ -226,8 +226,8 @@ mod tests {
         fn trim(&self, _: u32) -> Result<(), String> {
             Ok(())
         }
-        fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
-            Ok(vec![None; keys.len()])
+        fn tempos(&self, tracks: &[String]) -> Result<Vec<Option<f32>>, String> {
+            Ok(vec![None; tracks.len()])
         }
         fn audiomuse_mix(&self, _: &str, _: &str) -> MuseAnswer {
             self.asked.set(self.asked.get() + 1);
