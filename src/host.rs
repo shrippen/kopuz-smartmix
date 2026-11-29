@@ -58,6 +58,11 @@ impl Net for Http {
     type Job = Pending;
 
     fn start(&self, request: &Request) -> Result<Pending, Failure> {
+        // Outside wasm there is no host to take the request.
+        if cfg!(not(target_arch = "wasm32")) {
+            return Err(Failure::Unreachable);
+        }
+
         let method = match request.method {
             Method::Get => "GET",
             Method::Post => "POST",
@@ -73,11 +78,6 @@ impl Net for Http {
             call = call
                 .body(body.as_bytes())
                 .header("Content-Type", "application/json");
-        }
-
-        // Outside wasm there is no host to take the request.
-        if cfg!(not(target_arch = "wasm32")) {
-            return Err(Failure::Unreachable);
         }
         call.start().map_err(failure)
     }
@@ -120,35 +120,20 @@ impl Wasm {
             muse: muse.map(RefCell::new),
         }
     }
-
-    fn muse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
-        let Some(muse) = &self.muse else {
-            return MuseAnswer::Unavailable;
-        };
-        muse.borrow_mut().mix(outgoing, incoming)
-    }
-
-    fn muse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
-        let Some(muse) = &self.muse else {
-            return vec![None; keys.len()];
-        };
-        muse.borrow().tempos(keys)
-    }
 }
 
+/// The host's own calls. Outside wasm there is no host: each one fails.
 #[cfg(target_arch = "wasm32")]
 mod imports {
-    pub use kopuz_plugin_sdk::integration::bindings::kopuz::plugin::{audio, library, storage};
-}
+    use super::{Clip, End};
+    use kopuz_plugin_sdk::integration::bindings::kopuz::plugin::{audio, library, storage};
 
-#[cfg(target_arch = "wasm32")]
-impl Host for Wasm {
-    fn excerpt(&self, key: &str, end: End, seconds: f32) -> Result<Clip, String> {
+    pub fn excerpt(key: &str, end: End, seconds: f32) -> Result<Clip, String> {
         let end = match end {
-            End::Head => imports::audio::End::Head,
-            End::Tail => imports::audio::End::Tail,
+            End::Head => audio::End::Head,
+            End::Tail => audio::End::Tail,
         };
-        let clip = imports::audio::excerpt(key, end, seconds)?;
+        let clip = audio::excerpt(key, end, seconds)?;
         Ok(Clip {
             rate: clip.rate,
             samples: clip.samples,
@@ -156,58 +141,82 @@ impl Host for Wasm {
         })
     }
 
-    fn stored(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
-        imports::storage::get(key)
+    pub fn get(key: &str) -> Result<Option<Vec<u8>>, String> {
+        storage::get(key)
     }
 
-    fn store(&self, key: &str, value: &[u8]) -> Result<(), String> {
-        imports::storage::put(key, value)
+    pub fn put(key: &str, value: &[u8]) -> Result<(), String> {
+        storage::put(key, value)
     }
 
-    fn trim(&self, keep: u32) -> Result<(), String> {
-        imports::storage::trim(keep)
+    pub fn trim(keep: u32) -> Result<(), String> {
+        storage::trim(keep)
     }
 
-    fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
-        imports::library::tempos(keys)
-    }
-
-    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
-        self.muse_mix(outgoing, incoming)
-    }
-
-    fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
-        self.muse_tempos(keys)
+    pub fn tempos(keys: &[String]) -> Result<Vec<Option<f32>>, String> {
+        library::tempos(keys)
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+mod imports {
+    use super::{Clip, End};
+
+    const NO_HOST: &str = "there is no host outside wasm";
+
+    pub fn excerpt(_: &str, _: End, _: f32) -> Result<Clip, String> {
+        Err(NO_HOST.into())
+    }
+
+    pub fn get(_: &str) -> Result<Option<Vec<u8>>, String> {
+        Err(NO_HOST.into())
+    }
+
+    pub fn put(_: &str, _: &[u8]) -> Result<(), String> {
+        Err(NO_HOST.into())
+    }
+
+    pub fn trim(_: u32) -> Result<(), String> {
+        Err(NO_HOST.into())
+    }
+
+    pub fn tempos(_: &[String]) -> Result<Vec<Option<f32>>, String> {
+        Err(NO_HOST.into())
+    }
+}
+
 impl Host for Wasm {
-    fn excerpt(&self, _: &str, _: End, _: f32) -> Result<Clip, String> {
-        Err("there is no host outside wasm".into())
+    fn excerpt(&self, key: &str, end: End, seconds: f32) -> Result<Clip, String> {
+        imports::excerpt(key, end, seconds)
     }
 
-    fn stored(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
-        Err("there is no host outside wasm".into())
+    fn stored(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+        imports::get(key)
     }
 
-    fn store(&self, _: &str, _: &[u8]) -> Result<(), String> {
-        Err("there is no host outside wasm".into())
+    fn store(&self, key: &str, value: &[u8]) -> Result<(), String> {
+        imports::put(key, value)
     }
 
-    fn trim(&self, _: u32) -> Result<(), String> {
-        Err("there is no host outside wasm".into())
+    fn trim(&self, keep: u32) -> Result<(), String> {
+        imports::trim(keep)
     }
 
-    fn tempos(&self, _: &[String]) -> Result<Vec<Option<f32>>, String> {
-        Err("there is no host outside wasm".into())
+    fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
+        imports::tempos(keys)
     }
 
     fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
-        self.muse_mix(outgoing, incoming)
+        let Some(muse) = &self.muse else {
+            return MuseAnswer::Unavailable;
+        };
+        muse.borrow_mut().mix(outgoing, incoming)
     }
 
     fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
-        self.muse_tempos(keys)
+        let Some(muse) = &self.muse else {
+            return vec![None; keys.len()];
+        };
+        muse.borrow().tempos(keys)
     }
 }
