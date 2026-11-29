@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — 2026-11-29
+
+Builds against kopuz's own master now that the plugin APIs it uses are
+merged there. Nothing changes in use.
+
+### Note
+
+- Internal clean-up from the code audit. Stored analyses stay valid.
 ## 0.1.0 — 2026-11-29
 
 First release as a community plugin. It grew in kopuz as Beat mix.
