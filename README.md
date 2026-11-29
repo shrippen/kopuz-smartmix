@@ -25,7 +25,7 @@ kopuz release, it is not listed.
 
 | Setting | What it does |
 |---|---|
-| AudioMuse-AI address, AudioMuse-AI token | The server to ask; empty asks none, so Auto and This device analyse here and AudioMuse-AI only mixes nothing |
+| AudioMuse-AI address, AudioMuse-AI token | The server to ask; empty asks none, so Auto and This device analyse here and AudioMuse-AI mixes nothing |
 | Analysis | Auto, AudioMuse-AI only, or this device only |
 | Mix length | Auto (the next track's intro) or 4, 8, 16 bars |
 | Start at the outro | Begin where the outro starts, ending with the next intro |

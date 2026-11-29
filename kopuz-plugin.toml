@@ -20,7 +20,7 @@ key = "url"
 label = "AudioMuse-AI address"
 kind = "url"
 placeholder = "http://audiomuse.local:8000"
-help = "Leave empty to ask no AudioMuse-AI. Auto and This device then analyse here; AudioMuse-AI only mixes nothing."
+help = "Leave empty to ask no server; then Auto and This device analyse here and AudioMuse-AI mixes nothing."
 
 [[integration.field]]
 key = "token"
