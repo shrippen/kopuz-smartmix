@@ -233,4 +233,120 @@ mod tests {
         ]));
         assert_eq!(style, Style::default());
     }
+
+    const MANIFEST: &str = include_str!("../kopuz-plugin.toml");
+
+    /// A manifest field's default, as a string.
+    fn default_of(manifest: &toml::Table, key: &str) -> Option<String> {
+        field(manifest, key)["default"].as_str().map(String::from)
+    }
+
+    fn field<'a>(manifest: &'a toml::Table, key: &str) -> &'a toml::Table {
+        manifest["integration"]["field"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .filter_map(toml::Value::as_table)
+            .find(|field| field["key"].as_str() == Some(key))
+            .expect("field in manifest")
+    }
+
+    fn options(manifest: &toml::Table, key: &str) -> Vec<String> {
+        field(manifest, key)["options"]
+            .as_array()
+            .expect("options")
+            .iter()
+            .map(|option| option["value"].as_str().expect("value").to_string())
+            .collect()
+    }
+
+    #[test]
+    fn the_manifest_defaults_are_the_style_defaults() {
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+        let keys = [
+            "source",
+            "bars",
+            "phrases",
+            "sweep",
+            "mid-dip",
+            "mid-dip-on",
+            "high-swap",
+            "key",
+            "max-analyses",
+        ];
+        let defaults: Vec<(String, String)> = keys
+            .iter()
+            .map(|key| {
+                (
+                    key.to_string(),
+                    default_of(&manifest, key).expect("default"),
+                )
+            })
+            .collect();
+        let pairs: Vec<(&str, &str)> = defaults
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        let base = Style::default();
+
+        // Defaults that are not a value `from_settings` matches on
+        // ("light", "next", "auto") must equal the code's default.
+        assert_eq!(Style::from_settings(&settings(&pairs)), base);
+        assert_eq!(default_of(&manifest, "sweep").as_deref(), Some("light"));
+        assert_eq!(base.sweep_hz, Some(LIGHT_SWEEP_HZ));
+        assert_eq!(
+            default_of(&manifest, "max-analyses"),
+            Some(DEFAULT_KEEP.to_string())
+        );
+        assert_eq!(
+            default_of(&manifest, "mid-dip"),
+            Some(DEFAULT_MID_DIP_DB.to_string())
+        );
+
+        // from_settings reads these defaults as unknown and falls back to the
+        // code's, so pin each one to the value it stands for.
+        let named = [
+            ("source", "auto", base.source == Source::Auto),
+            ("bars", "auto", base.bars == Bars::Auto),
+            ("phrases", "true", base.phrases == Phrases::Follow),
+            ("mid-dip-on", "next", base.mid_dip == MidDip::Incoming),
+            ("high-swap", "true", base.high_swap == HighSwap::On),
+            ("key", "ignore", base.key == KeyRule::Ignore),
+        ];
+        for (key, value, matches) in named {
+            assert_eq!(default_of(&manifest, key).as_deref(), Some(value), "{key}");
+            assert!(matches, "{key}: the code's default is not {value}");
+        }
+    }
+
+    #[test]
+    fn the_manifest_choices_are_the_style_choices() {
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+        let dips: Vec<String> = MID_DIPS_DB.iter().map(f32::to_string).collect();
+        let bars: Vec<String> = FIXED_BARS.iter().map(usize::to_string).collect();
+
+        assert_eq!(options(&manifest, "mid-dip"), dips);
+        assert_eq!(options(&manifest, "bars")[0], "auto");
+        assert_eq!(options(&manifest, "bars")[1..], bars);
+    }
+
+    #[test]
+    fn every_manifest_choice_means_something_different() {
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+
+        // An option the code does not know falls back to the default, so it
+        // would read the same as another option, e.g. a renamed "playing".
+        for key in ["source", "sweep", "mid-dip-on", "key"] {
+            let styles: Vec<Style> = options(&manifest, key)
+                .iter()
+                .map(|value| Style::from_settings(&settings(&[(key, value.as_str())])))
+                .collect();
+            for (at, style) in styles.iter().enumerate() {
+                assert!(
+                    !styles[at + 1..].contains(style),
+                    "{key}: two options read alike"
+                );
+            }
+        }
+    }
 }

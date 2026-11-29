@@ -39,3 +39,6 @@ kopuz-plugin-sdk = { git = "https://github.com/shrippen/kopuz", rev = "1cfa1c390
 kopuz-beat = { path = "beat" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+toml = "0.8"
