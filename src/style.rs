@@ -302,6 +302,21 @@ mod tests {
             default_of(&manifest, "mid-dip"),
             Some(DEFAULT_MID_DIP_DB.to_string())
         );
+
+        // from_settings reads these defaults as unknown and falls back to the
+        // code's, so pin each one to the value it stands for.
+        let named = [
+            ("source", "auto", base.source == Source::Auto),
+            ("bars", "auto", base.bars == Bars::Auto),
+            ("phrases", "true", base.phrases == Phrases::Follow),
+            ("mid-dip-on", "next", base.mid_dip == MidDip::Incoming),
+            ("high-swap", "true", base.high_swap == HighSwap::On),
+            ("key", "ignore", base.key == KeyRule::Ignore),
+        ];
+        for (key, value, matches) in named {
+            assert_eq!(default_of(&manifest, key).as_deref(), Some(value), "{key}");
+            assert!(matches, "{key}: the code's default is not {value}");
+        }
     }
 
     #[test]
@@ -311,6 +326,27 @@ mod tests {
         let bars: Vec<String> = FIXED_BARS.iter().map(usize::to_string).collect();
 
         assert_eq!(options(&manifest, "mid-dip"), dips);
+        assert_eq!(options(&manifest, "bars")[0], "auto");
         assert_eq!(options(&manifest, "bars")[1..], bars);
+    }
+
+    #[test]
+    fn every_manifest_choice_means_something_different() {
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+
+        // An option the code does not know falls back to the default, so it
+        // would read the same as another option, e.g. a renamed "playing".
+        for key in ["source", "sweep", "mid-dip-on", "key"] {
+            let styles: Vec<Style> = options(&manifest, key)
+                .iter()
+                .map(|value| Style::from_settings(&settings(&[(key, value.as_str())])))
+                .collect();
+            for (at, style) in styles.iter().enumerate() {
+                assert!(
+                    !styles[at + 1..].contains(style),
+                    "{key}: two options read alike"
+                );
+            }
+        }
     }
 }
