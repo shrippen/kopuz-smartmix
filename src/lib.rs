@@ -172,7 +172,7 @@ impl Integration for SmartMix {
     fn open(settings: Settings) -> Self {
         let style = Style::from_settings(&settings);
         SmartMix {
-            host: Wasm::new(&style.server),
+            host: Wasm::new(&style.server.url, &style.server.token),
             style,
         }
     }
