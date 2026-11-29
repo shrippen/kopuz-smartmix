@@ -1,6 +1,6 @@
 id = "smartmix"
 name = "Smart mix"
-version = "0.1.0"
+version = "0.1.1"
 api = "0.2"
 description = "Mixes into the next track on the beat, as AudioMuse-AI plans it or from its own analysis."
 

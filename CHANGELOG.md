@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1 — 2026-11-29
+
+Builds against kopuz's master now that the plugin APIs it uses are
+merged there. Nothing changes in use.
+
+### Note
+
+- Needs a kopuz nightly from 2026-11-30 on.
+- Internal clean-up from the code audit. Stored analyses stay valid.
+
+[Compare v0.1.0...v0.1.1](https://github.com/shrippen/kopuz-smartmix/compare/v0.1.0...v0.1.1)
+
 ## 0.1.0 — 2026-11-29
 
 First release as a community plugin. It grew in kopuz as Beat mix.
