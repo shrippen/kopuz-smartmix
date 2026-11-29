@@ -197,13 +197,9 @@ mod tests {
     /// A grid of one downbeat per second with these bar levels.
     fn grid(loudness: Vec<f32>) -> EndBeats {
         EndBeats {
-            bpm: 120.,
-            confidence: 1.,
-            residual_ms: 5.,
-            downbeat_confidence: 1.,
-            key: None,
             downbeats: (0..=loudness.len()).map(|i| i as f64).collect(),
             loudness_db: loudness,
+            ..EndBeats::fixture()
         }
     }
 

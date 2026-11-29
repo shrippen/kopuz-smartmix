@@ -40,6 +40,23 @@ pub struct EndBeats {
     pub loudness_db: Vec<f32>,
 }
 
+#[cfg(test)]
+impl EndBeats {
+    /// A plain grid for tests to vary with `..`: 120 bpm, sure, no key,
+    /// no bars.
+    pub fn fixture() -> EndBeats {
+        EndBeats {
+            bpm: 120.,
+            confidence: 1.,
+            residual_ms: 5.,
+            downbeat_confidence: 1.,
+            key: None,
+            downbeats: vec![],
+            loudness_db: vec![],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cached {
     Beats(EndBeats),

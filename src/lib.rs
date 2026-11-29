@@ -312,13 +312,8 @@ mod tests {
 
     fn end(key: Option<Key>) -> EndBeats {
         EndBeats {
-            bpm: 120.,
-            confidence: 1.,
-            residual_ms: 5.,
-            downbeat_confidence: 1.,
             key,
-            downbeats: vec![],
-            loudness_db: vec![],
+            ..EndBeats::fixture()
         }
     }
 

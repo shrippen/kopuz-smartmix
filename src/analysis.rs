@@ -241,11 +241,7 @@ mod tests {
         EndBeats {
             bpm,
             confidence,
-            residual_ms: 5.,
-            downbeat_confidence: 1.,
-            key: None,
-            downbeats: vec![],
-            loudness_db: vec![],
+            ..EndBeats::fixture()
         }
     }
 
