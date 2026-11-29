@@ -262,30 +262,37 @@ fn funk(g: &Groove, bpm: f64, rate: u32, start: f64) -> Vec<f32> {
     x
 }
 
+/// Tempos a groove reads as confident over all rates and starts. Panics on
+/// a confident result that is neither right nor an octave of the truth.
+fn confident_bpms(groove: &Groove, gi: usize, bpm: f64) -> Vec<f32> {
+    let mut confident = Vec::new();
+    for rate in RATES {
+        for start in STARTS_S {
+            let x = funk(groove, bpm, rate, start);
+            let r = analyze(&x, rate, Edge::End).expect("beats");
+            // Octaves are a judgement call, not drift; only others count.
+            let wrong = [0.5, 1.0, 2.0]
+                .iter()
+                .all(|m| (r.bpm as f64 - bpm * m).abs() / (bpm * m) >= BPM_TOLERANCE as f64);
+            assert!(
+                !wrong || r.confidence < CONFIDENT,
+                "{bpm} groove {gi} {rate} Hz start {start}: bpm {} confidence {}",
+                r.bpm,
+                r.confidence
+            );
+            if r.confidence >= CONFIDENT {
+                confident.push(r.bpm);
+            }
+        }
+    }
+    confident
+}
+
 #[test]
 fn syncopated_never_confidently_wrong() {
     for bpm in [147.0, 121.0, 100.0] {
         for (gi, g) in GROOVES.iter().enumerate() {
-            let mut confident: Vec<f32> = Vec::new();
-            for rate in RATES {
-                for start in STARTS_S {
-                    let x = funk(g, bpm, rate, start);
-                    let r = analyze(&x, rate, Edge::End).expect("beats");
-                    // Octaves are a judgement call, not drift; only others count.
-                    let wrong = [0.5, 1.0, 2.0].iter().all(|m| {
-                        (r.bpm as f64 - bpm * m).abs() / (bpm * m) >= BPM_TOLERANCE as f64
-                    });
-                    assert!(
-                        !wrong || r.confidence < CONFIDENT,
-                        "{bpm} groove {gi} {rate} Hz start {start}: bpm {} confidence {}",
-                        r.bpm,
-                        r.confidence
-                    );
-                    if r.confidence >= CONFIDENT {
-                        confident.push(r.bpm);
-                    }
-                }
-            }
+            let confident = confident_bpms(g, gi, bpm);
 
             // Stable: confident results of one groove agree across rates and starts.
             let lo = confident.iter().copied().fold(f32::MAX, f32::min);
