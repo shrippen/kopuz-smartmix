@@ -47,6 +47,12 @@ pub enum Cached {
     Failed,
 }
 
+/// Store key of `track`'s `end` entry. Carries `VERSION`, so a new format
+/// reads and writes under new keys.
+pub fn store_key(end: &str, track: &str) -> String {
+    format!("v{VERSION}:{end}:{track}")
+}
+
 pub fn encode(cached: &Cached) -> Vec<u8> {
     let beats = match cached {
         Cached::Failed => return vec![VERSION, KIND_FAILED],
@@ -135,6 +141,11 @@ mod tests {
             downbeats: vec![10.5, 12.375, 14.25],
             loudness_db: vec![-14.5, -12.],
         }
+    }
+
+    #[test]
+    fn the_key_carries_the_version() {
+        assert_eq!(store_key("head", "t1"), format!("v{VERSION}:head:t1"));
     }
 
     #[test]

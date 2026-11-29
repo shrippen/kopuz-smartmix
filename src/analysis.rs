@@ -15,7 +15,7 @@ use kopuz_plugin_sdk::warn;
 
 use crate::host::{Clip, End, Host};
 use crate::key;
-use crate::record::{Cached, EndBeats, decode, encode};
+use crate::record::{Cached, EndBeats, decode, encode, store_key};
 
 const EXCERPT_SECONDS: f32 = 60.;
 /// How much of the excerpt next to the music's edge is analysed.
@@ -35,8 +35,6 @@ const TAG_MULTIPLES: [f32; 3] = [0.5, 1., 2.];
 pub const DOWNBEAT_MIN: f32 = 0.08;
 /// Each track has a head and a tail entry.
 const ENTRIES_PER_TRACK: u32 = 2;
-/// Bumped together with `record::VERSION`'s format.
-const KEY_PREFIX: &str = "v1";
 /// Loudness of a bar with no signal, so the log stays finite.
 const QUIET_DB: f32 = -120.;
 
@@ -115,7 +113,7 @@ pub fn beats_at<H: Host>(
     end: End,
     keep: u32,
 ) -> Result<Option<EndBeats>, String> {
-    let entry = format!("{KEY_PREFIX}:{}:{key}", end.name());
+    let entry = store_key(end.name(), key);
     if let Ok(Some(bytes)) = host.stored(&entry) {
         match decode(&bytes) {
             Some(Cached::Beats(beats)) => return Ok(Some(beats)),
@@ -341,7 +339,7 @@ mod tests {
         }));
         host.store
             .borrow_mut()
-            .insert("v1:head:t1".into(), vec![0, 1]);
+            .insert(store_key("head", "t1"), vec![0, 1]);
 
         assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
         assert_eq!(host.excerpts.get(), 1);
