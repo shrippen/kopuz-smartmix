@@ -294,7 +294,7 @@ pub struct Muse<N: Net> {
     net: N,
     base: String,
     token: String,
-    job: Option<PairRequests<N::Job>>,
+    requests: Option<PairRequests<N::Job>>,
     known: Bounded<Pair, Option<TransitionPlan>>,
     tempos: Bounded<String, f32>,
 }
@@ -310,7 +310,7 @@ impl<N: Net> Muse<N> {
             net,
             base: url.trim_end_matches('/').to_string(),
             token: token.trim().to_string(),
-            job: None,
+            requests: None,
             known: Bounded::new(KEPT_PAIRS),
             tempos: Bounded::new(KEPT_TEMPOS),
         })
@@ -392,13 +392,13 @@ impl<N: Net> Muse<N> {
         self.start(&request)
     }
 
-    /// Moves what has come in forward; the job back while it runs.
-    fn step(&mut self, job: PairRequests<N::Job>) -> PairRequests<N::Job> {
+    /// Moves what has come in forward; the requests back while it runs.
+    fn step(&mut self, requests: PairRequests<N::Job>) -> PairRequests<N::Job> {
         let PairRequests {
             pair,
             stage,
             scores,
-        } = job;
+        } = requests;
         let scores = self.collect_scores(scores);
         let stage = match stage {
             Stage::Fades(running) => self.after_fades(&pair, running),
@@ -492,10 +492,10 @@ impl<N: Net> Muse<N> {
                 .map_or(MuseAnswer::Unavailable, MuseAnswer::Ready);
         }
 
-        let mut job = match self.job.take() {
-            Some(job) if job.pair == pair => job,
+        let mut requests = match self.requests.take() {
+            Some(requests) if requests.pair == pair => requests,
             _ => match self.begin(pair.clone()) {
-                Ok(job) => job,
+                Ok(requests) => requests,
                 Err(error) => {
                     info!("smartmix: could not ask AudioMuse-AI: {error}");
                     return MuseAnswer::Unavailable;
@@ -503,20 +503,21 @@ impl<N: Net> Muse<N> {
             },
         };
 
-        job = self.step(job);
-        match job.stage {
-            Stage::Planned(plan) if job.scores.is_empty() => self.finish(pair, plan),
+        requests = self.step(requests);
+        match requests.stage {
+            Stage::Planned(plan) if requests.scores.is_empty() => self.finish(pair, plan),
             _ => {
-                self.job = Some(job);
+                self.requests = Some(requests);
                 MuseAnswer::Pending
             }
         }
     }
 
     /// The tempos AudioMuse-AI measured, where it has them.
-    pub fn tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
-        keys.iter()
-            .map(|key| self.tempos.get(key).copied())
+    pub fn tempos(&self, tracks: &[String]) -> Vec<Option<f32>> {
+        tracks
+            .iter()
+            .map(|track| self.tempos.get(track).copied())
             .collect()
     }
 }

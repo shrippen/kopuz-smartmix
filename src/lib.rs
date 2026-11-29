@@ -75,8 +75,8 @@ fn transition_with<H: Host>(
     };
 
     // The file's tag first, else what AudioMuse-AI measured.
-    let keys = [outgoing.key.clone(), incoming.key.clone()];
-    let (tags, measured) = (host.tempos(&keys)?, host.audiomuse_tempos(&keys));
+    let tracks = [outgoing.key.clone(), incoming.key.clone()];
+    let (tags, measured) = (host.tempos(&tracks)?, host.audiomuse_tempos(&tracks));
     let tag = |index: usize| {
         let held = |found: &[Option<f32>]| found.get(index).copied().flatten();
         held(&tags).or_else(|| held(&measured))
@@ -110,7 +110,7 @@ fn transition_with<H: Host>(
         return Ok(None);
     };
 
-    if style.key == KeyRule::Match && keys_clash(&tail, &head, speed) {
+    if style.key_rule == KeyRule::Match && keys_clash(&tail, &head, speed) {
         info!(
             "smartmix: the keys of {} ({:?}) and {} ({:?}) clash",
             outgoing.title, tail.key, incoming.title, head.key
@@ -226,8 +226,8 @@ mod tests {
         fn trim(&self, _: u32) -> Result<(), String> {
             Ok(())
         }
-        fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
-            Ok(vec![None; keys.len()])
+        fn tempos(&self, tracks: &[String]) -> Result<Vec<Option<f32>>, String> {
+            Ok(vec![None; tracks.len()])
         }
         fn audiomuse_mix(&self, _: &str, _: &str) -> MuseAnswer {
             self.asked.set(self.asked.get() + 1);
@@ -238,10 +238,10 @@ mod tests {
         }
     }
 
-    fn song(key: &str) -> Song {
+    fn song(track: &str) -> Song {
         Song {
-            key: key.into(),
-            title: key.into(),
+            key: track.into(),
+            title: track.into(),
             artist: "Ada".into(),
             album: String::new(),
             duration_ms: Some(200_000),

@@ -89,7 +89,7 @@ pub struct Style {
     pub high_swap: HighSwap,
     pub phrases: Phrases,
     pub bars: Bars,
-    pub key: KeyRule,
+    pub key_rule: KeyRule,
 }
 
 impl Default for Style {
@@ -104,7 +104,7 @@ impl Default for Style {
             high_swap: HighSwap::On,
             phrases: Phrases::Follow,
             bars: Bars::Auto,
-            key: KeyRule::Ignore,
+            key_rule: KeyRule::Ignore,
         }
     }
 }
@@ -153,9 +153,9 @@ impl Style {
                 .and_then(|value| value.parse().ok())
                 .filter(|bars| FIXED_BARS.contains(bars))
                 .map_or(base.bars, Bars::Fixed),
-            key: match get("key") {
+            key_rule: match get("key") {
                 Some("match") => KeyRule::Match,
-                _ => base.key,
+                _ => base.key_rule,
             },
         }
     }
@@ -214,7 +214,7 @@ mod tests {
                 high_swap: HighSwap::Off,
                 phrases: Phrases::Ignore,
                 bars: Bars::Fixed(16),
-                key: KeyRule::Match,
+                key_rule: KeyRule::Match,
             }
         );
         assert_eq!(
@@ -311,7 +311,7 @@ mod tests {
             ("phrases", "true", base.phrases == Phrases::Follow),
             ("mid-dip-on", "next", base.mid_dip == MidDip::Incoming),
             ("high-swap", "true", base.high_swap == HighSwap::On),
-            ("key", "ignore", base.key == KeyRule::Ignore),
+            ("key", "ignore", base.key_rule == KeyRule::Ignore),
         ];
         for (key, value, matches) in named {
             assert_eq!(default_of(&manifest, key).as_deref(), Some(value), "{key}");

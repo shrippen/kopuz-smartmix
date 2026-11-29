@@ -33,11 +33,11 @@ pub struct Clip {
 }
 
 pub trait Host {
-    fn excerpt(&self, key: &str, end: End, seconds: f32) -> Result<Clip, String>;
+    fn excerpt(&self, track: &str, end: End, seconds: f32) -> Result<Clip, String>;
     fn stored(&self, key: &str) -> Result<Option<Vec<u8>>, String>;
     fn store(&self, key: &str, value: &[u8]) -> Result<(), String>;
     fn trim(&self, keep: u32) -> Result<(), String>;
-    fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String>;
+    fn tempos(&self, tracks: &[String]) -> Result<Vec<Option<f32>>, String>;
 
     /// AudioMuse-AI's plan for the pair; never waits.
     fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
@@ -46,8 +46,8 @@ pub trait Host {
     }
 
     /// The tempos AudioMuse-AI measured, where it has them.
-    fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
-        vec![None; keys.len()]
+    fn audiomuse_tempos(&self, tracks: &[String]) -> Vec<Option<f32>> {
+        vec![None; tracks.len()]
     }
 }
 
@@ -128,12 +128,12 @@ mod imports {
     use super::{Clip, End};
     use kopuz_plugin_sdk::integration::bindings::kopuz::plugin::{audio, library, storage};
 
-    pub fn excerpt(key: &str, end: End, seconds: f32) -> Result<Clip, String> {
+    pub fn excerpt(track: &str, end: End, seconds: f32) -> Result<Clip, String> {
         let end = match end {
             End::Head => audio::End::Head,
             End::Tail => audio::End::Tail,
         };
-        let clip = audio::excerpt(key, end, seconds)?;
+        let clip = audio::excerpt(track, end, seconds)?;
         Ok(Clip {
             rate: clip.rate,
             samples: clip.samples,
@@ -153,8 +153,8 @@ mod imports {
         storage::trim(keep)
     }
 
-    pub fn tempos(keys: &[String]) -> Result<Vec<Option<f32>>, String> {
-        library::tempos(keys)
+    pub fn tempos(tracks: &[String]) -> Result<Vec<Option<f32>>, String> {
+        library::tempos(tracks)
     }
 }
 
@@ -186,8 +186,8 @@ mod imports {
 }
 
 impl Host for Wasm {
-    fn excerpt(&self, key: &str, end: End, seconds: f32) -> Result<Clip, String> {
-        imports::excerpt(key, end, seconds)
+    fn excerpt(&self, track: &str, end: End, seconds: f32) -> Result<Clip, String> {
+        imports::excerpt(track, end, seconds)
     }
 
     fn stored(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
@@ -202,8 +202,8 @@ impl Host for Wasm {
         imports::trim(keep)
     }
 
-    fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
-        imports::tempos(keys)
+    fn tempos(&self, tracks: &[String]) -> Result<Vec<Option<f32>>, String> {
+        imports::tempos(tracks)
     }
 
     fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
@@ -213,10 +213,10 @@ impl Host for Wasm {
         muse.borrow_mut().mix(outgoing, incoming)
     }
 
-    fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
+    fn audiomuse_tempos(&self, tracks: &[String]) -> Vec<Option<f32>> {
         let Some(muse) = &self.muse else {
-            return vec![None; keys.len()];
+            return vec![None; tracks.len()];
         };
-        muse.borrow().tempos(keys)
+        muse.borrow().tempos(tracks)
     }
 }
