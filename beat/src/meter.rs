@@ -2,6 +2,8 @@
 //! bar of 4 (or 2) beats repeats the onset pattern at least as clearly as a
 //! bar of 3, 5, 6 or 7 beats does.
 
+use crate::quality::median;
+
 /// Bar lengths that count as 4/4: 2 folds into 4.
 const FOUR_BEAT: [usize; 2] = [2, 4];
 /// Other bar lengths a track may be in.
@@ -20,9 +22,7 @@ const MARGIN: f32 = 0.08;
 /// fits 4-beat bars. Music without a clear bar counts as 4/4.
 pub(crate) fn is_four(onset: &[f32], frames: &[f64]) -> bool {
     // The tracked spacing is exact; the tempo estimate is only frame-accurate.
-    let mut gaps: Vec<f64> = frames.windows(2).map(|w| w[1] - w[0]).collect();
-    gaps.sort_by(f64::total_cmp);
-    let period = gaps[gaps.len() / 2];
+    let period = median(frames.windows(2).map(|w| w[1] - w[0]).collect());
     let mean = onset.iter().sum::<f32>() / onset.len().max(1) as f32;
     let x: Vec<f32> = onset.iter().map(|v| v - mean).collect();
     let energy = near_lag(&x, 0.0);

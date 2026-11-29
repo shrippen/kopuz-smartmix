@@ -21,7 +21,7 @@ const MAX_JUMP_SHARE: f64 = 0.15;
 const ONSET_MIN: f32 = 1.0;
 const ONSET_FRAMES: f64 = 2.0;
 
-fn median(mut x: Vec<f64>) -> f64 {
+pub(crate) fn median(mut x: Vec<f64>) -> f64 {
     x.sort_by(f64::total_cmp);
     x[x.len() / 2]
 }
