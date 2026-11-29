@@ -6,7 +6,7 @@ How this repository is meant to be built. Where the code differs today is listed
 ## What it does
 
 For people who play music with kopuz: when one track ends, the plugin tells kopuz how to mix
-into the next one on the beat. It takes AudioMuse-AI's plan when there is one and otherwise
+into the next one on the beat. It asks the person's AudioMuse-AI server for its plan and otherwise
 analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 
 ## Building blocks
@@ -15,7 +15,8 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 |---|---|
 | `kopuz-plugin.toml` | The manifest: what the plugin may use in kopuz and the settings kopuz shows for it. |
 | `src/lib.rs` | The entry kopuz calls. Decides whose plan plays (AudioMuse-AI, this device, none) and says why a pair is not mixed. |
-| `src/host.rs` | The seam to kopuz: every host call (audio excerpt, store, tempo tags, AudioMuse-AI) as one trait, with the real host behind it. |
+| `src/host.rs` | The seam to kopuz: every host call (audio excerpt, store, tempo tags, AudioMuse-AI's plan) as one trait, with the real host behind it. Holds the AudioMuse-AI client and the background HTTP under it. |
+| `src/audiomuse.rs` | The AudioMuse-AI client: its requests (fade points, transition, tempo), started in the background and collected over later calls, and its answers as a plan. Knows the network only through its `Net` trait. |
 | `src/analysis.rs` | Gets the beats at one end of a track: from the store if known, else from an excerpt through `beat/`, then stores them. Judges whether a result can be trusted. |
 | `src/record.rs` | The analysis of one track end (`EndBeats`) and its stored binary form with a format version. |
 | `src/key.rs` | The musical key of an excerpt and whether two keys mix. |
@@ -42,6 +43,9 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
  edges        host.rs -> kopuz                  beat/  (own crate)
               called by lib.rs and              called by analysis.rs
               analysis.rs only                  and key.rs only
+                 |
+              audiomuse.rs
+              called by host.rs only
 ```
 
 - A block calls only blocks below it, never sideways into another step and never upwards.
@@ -50,6 +54,9 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
   other.
 - Every host call goes through the trait in `host.rs`. Only `lib.rs` and `analysis.rs` hold
   a host; they take it as a parameter, so tests run them natively against a fake.
+- `audiomuse.rs` is used by `host.rs` only. It reaches the network through its own `Net`
+  trait, which `host.rs` implements with kopuz's background HTTP, so tests run it natively
+  against a fake. It never sees the settings: `host.rs` hands it the address and token.
 - `plan.rs`, `phrase.rs`, `grid.rs`, `key.rs`, `record.rs` and `style.rs` are pure: values
   in, values out, no host, no clock, no state.
 - The SDK's data types (the plan, the settings) may be used anywhere in `src/`. Logging
@@ -59,7 +66,9 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 - kopuz holds only abstract mechanics (decode an excerpt, keep bytes, play curves).
   Anything about mixing is decided here, never proposed as host logic.
 - The plugin keeps no state between calls except its settings, read once when kopuz opens
-  it, and what it writes to the host's store.
+  it, what it writes to the host's store, and the AudioMuse-AI requests running for the pair
+  asked last (`audiomuse.rs`), which kopuz keeps while the instance lives. A call never waits
+  for them: it starts one, or collects what has come in.
 
 ## Where new things go
 
@@ -72,6 +81,7 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 | Better tempo, beat or downbeat detection | `beat/` only |
 | Key detection or which keys go together | `src/key.rs` |
 | Store more per track | `src/record.rs` (raise the format version), the store key prefix in `src/analysis.rs` |
+| Another AudioMuse-AI request, or reading its answers differently | `src/audiomuse.rs` (and the fake in its tests) |
 | Use another host API | `src/host.rs` (trait, real host), the fakes in the tests of `src/lib.rs` and `src/analysis.rs`, the permission in `kopuz-plugin.toml` and its reason under "Permissions" in `README.md` |
 | Handle unsteady grids differently | `src/grid.rs` |
 

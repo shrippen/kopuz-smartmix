@@ -22,8 +22,8 @@ the file in the same PR.
 ## Depends on kopuz
 
 - `kopuz-plugin-sdk` is pinned to a commit of the fork `shrippen/kopuz`. The host APIs it
-  uses (`audio`, `storage`, `audiomuse`, `library.tempos`, `transition-answer`,
-  `default-phone`, `audio-if`) are proposed upstream (Kopuz-org/kopuz #1121–#1127). Once
+  uses (`audio`, `storage`, background `http`, `library.tempos`, `transition-answer`,
+  `default-phone`, `audio-if`) are proposed upstream (Kopuz-org/kopuz #1121–#1126, #1133). Once
   merged, point the SDK back at `Kopuz-org/kopuz` and update `Cargo.lock`.
 
 ## Checks

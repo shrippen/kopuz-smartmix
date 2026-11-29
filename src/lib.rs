@@ -13,6 +13,7 @@
 //! spare the battery) or to this device.
 
 mod analysis;
+mod audiomuse;
 mod grid;
 mod host;
 mod key;
@@ -39,6 +40,7 @@ const AGAIN_MS: u32 = 5_000;
 
 pub struct SmartMix {
     style: Style,
+    host: Wasm,
 }
 
 /// Whether the keys clash, with A moved by the pitch its speed change
@@ -168,13 +170,15 @@ fn answer_with<H: Host>(
 
 impl Integration for SmartMix {
     fn open(settings: Settings) -> Self {
+        let style = Style::from_settings(&settings);
         SmartMix {
-            style: Style::from_settings(&settings),
+            host: Wasm::new(&style.server),
+            style,
         }
     }
 
     fn transition(&self, outgoing: Song, incoming: Song) -> Result<TransitionAnswer, String> {
-        Ok(answer_with(&Wasm, &self.style, &outgoing, &incoming))
+        Ok(answer_with(&self.host, &self.style, &outgoing, &incoming))
     }
 }
 
