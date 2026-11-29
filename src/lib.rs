@@ -110,7 +110,7 @@ fn transition_with<H: Host>(
         return Ok(None);
     };
 
-    if style.key == KeyRule::Match && keys_clash(&tail, &head, speed) {
+    if style.key_rule == KeyRule::Match && keys_clash(&tail, &head, speed) {
         info!(
             "smartmix: the keys of {} ({:?}) and {} ({:?}) clash",
             outgoing.title, tail.key, incoming.title, head.key

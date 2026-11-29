@@ -104,16 +104,16 @@ fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
     })
 }
 
-/// The grid at `end` of track `key`, `Ok(None)` when it has none. An `Err`
+/// The grid at `end` of `track`, `Ok(None)` when it has none. An `Err`
 /// means no audio was to be had yet; nothing is stored then, so a later
 /// call tries again.
 pub fn beats_at<H: Host>(
     host: &H,
-    key: &str,
+    track: &str,
     end: End,
     keep: u32,
 ) -> Result<Option<EndBeats>, String> {
-    let entry = store_key(end.name(), key);
+    let entry = store_key(end.name(), track);
     if let Ok(Some(bytes)) = host.stored(&entry) {
         match decode(&bytes) {
             Some(Cached::Beats(beats)) => return Ok(Some(beats)),
@@ -122,7 +122,7 @@ pub fn beats_at<H: Host>(
         }
     }
 
-    let clip = host.excerpt(key, end, EXCERPT_SECONDS)?;
+    let clip = host.excerpt(track, end, EXCERPT_SECONDS)?;
     let beats = analyze_clip(&clip, end);
     let cached = match &beats {
         Some(beats) => Cached::Beats(beats.clone()),
