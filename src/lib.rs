@@ -75,7 +75,7 @@ fn transition_with<H: Host>(
     };
 
     // The file's tag first, else what AudioMuse-AI measured.
-    let tracks = [outgoing.track.clone(), incoming.track.clone()];
+    let tracks = [outgoing.key.clone(), incoming.key.clone()];
     let (tags, measured) = (host.tempos(&tracks)?, host.audiomuse_tempos(&tracks));
     let tag = |index: usize| {
         let held = |found: &[Option<f32>]| found.get(index).copied().flatten();
@@ -238,10 +238,10 @@ mod tests {
         }
     }
 
-    fn song(key: &str) -> Song {
+    fn song(track: &str) -> Song {
         Song {
-            key: key.into(),
-            title: key.into(),
+            key: track.into(),
+            title: track.into(),
             artist: "Ada".into(),
             album: String::new(),
             duration_ms: Some(200_000),

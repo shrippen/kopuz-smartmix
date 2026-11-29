@@ -311,7 +311,7 @@ mod tests {
             ("phrases", "true", base.phrases == Phrases::Follow),
             ("mid-dip-on", "next", base.mid_dip == MidDip::Incoming),
             ("high-swap", "true", base.high_swap == HighSwap::On),
-            ("key", "ignore", base.key == KeyRule::Ignore),
+            ("key", "ignore", base.key_rule == KeyRule::Ignore),
         ];
         for (key, value, matches) in named {
             assert_eq!(default_of(&manifest, key).as_deref(), Some(value), "{key}");
