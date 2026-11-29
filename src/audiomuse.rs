@@ -11,13 +11,14 @@
 //! request is started once and collected by a later call. Only the pair
 //! asked last is fetched. Song ids are the library's own track keys.
 
-use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::time::Duration;
 
 use kopuz_plugin_sdk::info;
 use kopuz_plugin_sdk::integration::{Bands, DeckCurves, TransitionPlan};
 use serde::Deserialize;
+
+use bounded::Bounded;
 
 /// The smart-fade request answers fast.
 const FADE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -294,9 +295,8 @@ pub struct Muse<N: Net> {
     base: String,
     token: String,
     job: Option<Job<N::Job>>,
-    known: VecDeque<(Pair, Option<TransitionPlan>)>,
-    tempos: HashMap<String, f32>,
-    tempo_order: VecDeque<String>,
+    known: Bounded<Pair, Option<TransitionPlan>>,
+    tempos: Bounded<String, f32>,
 }
 
 impl<N: Net> Muse<N> {
@@ -311,9 +311,8 @@ impl<N: Net> Muse<N> {
             base: url.trim_end_matches('/').to_string(),
             token: token.trim().to_string(),
             job: None,
-            known: VecDeque::new(),
-            tempos: HashMap::new(),
-            tempo_order: VecDeque::new(),
+            known: Bounded::new(KEPT_PAIRS),
+            tempos: Bounded::new(KEPT_TEMPOS),
         })
     }
 
@@ -474,23 +473,11 @@ impl<N: Net> Muse<N> {
     }
 
     fn remember_tempo(&mut self, id: String, tempo: f32) {
-        self.tempo_order.retain(|held| *held != id);
-        self.tempo_order.push_back(id.clone());
         self.tempos.insert(id, tempo);
-
-        while self.tempo_order.len() > KEPT_TEMPOS {
-            if let Some(oldest) = self.tempo_order.pop_front() {
-                self.tempos.remove(&oldest);
-            }
-        }
     }
 
     fn finish(&mut self, pair: Pair, plan: Option<TransitionPlan>) -> Mix {
-        self.known.retain(|(held, _)| *held != pair);
-        self.known.push_back((pair, plan.clone()));
-        while self.known.len() > KEPT_PAIRS {
-            self.known.pop_front();
-        }
+        self.known.insert(pair, plan.clone());
 
         plan.map_or(Mix::Unavailable, Mix::Ready)
     }
@@ -499,7 +486,7 @@ impl<N: Net> Muse<N> {
     /// call for a pair asks the server, dropping the pair still running.
     pub fn mix(&mut self, from: &str, to: &str) -> Mix {
         let pair = (from.to_string(), to.to_string());
-        if let Some((_, plan)) = self.known.iter().find(|(held, _)| *held == pair) {
+        if let Some(plan) = self.known.get(&pair) {
             return plan.clone().map_or(Mix::Unavailable, Mix::Ready);
         }
 
@@ -532,5 +519,6 @@ impl<N: Net> Muse<N> {
     }
 }
 
+mod bounded;
 #[cfg(test)]
 mod tests;
