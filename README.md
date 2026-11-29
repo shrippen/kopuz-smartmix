@@ -4,8 +4,8 @@ A [kopuz](https://kopuz.moe) plugin that mixes into the next track on the
 beat, the way a DJ would: tempos eased together, bars lined up, the bass
 handed over, the outgoing track filtered out.
 
-- With [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI) set up in
-  kopuz and both songs known to it, its plan plays.
+- With the address of an [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI)
+  server and both songs known to it, its plan plays.
 - Otherwise the plugin analyses the tracks on this device: tempo, beats,
   downbeats, phrases and key. That downloads whole tracks and costs battery,
   so on a phone it starts with AudioMuse-AI only.
@@ -18,13 +18,14 @@ In kopuz, open **Settings → Plugins**, find **Smart mix** and install it.
 Then turn it on under **Settings → Connectivity**.
 
 It needs kopuz with plugin API 0.2 and the transition hooks it uses
-(`audio`, `storage`, `audiomuse`, `transition-answer`). Until those are in a
+(`audio`, `storage`, background `http`, `transition-answer`). Until those are in a
 kopuz release, it is not listed.
 
 ## Settings
 
 | Setting | What it does |
 |---|---|
+| AudioMuse-AI address, AudioMuse-AI token | The server to ask; empty analyses on this device only |
 | Analysis | Auto, AudioMuse-AI only, or this device only |
 | Mix length | Auto (the next track's intro) or 4, 8, 16 bars |
 | Start at the outro | Begin where the outro starts, ending with the next intro |
@@ -36,9 +37,9 @@ kopuz release, it is not listed.
 
 ## Permissions
 
-`library = "read"` (tempo tags, AudioMuse-AI), `audio = "read"` (excerpts of
-the tracks to analyse), `storage = "own"` (analyses, so each track is
-analysed once). No network access.
+`library = "read"` (tempo tags), `audio = "read"` (excerpts of the tracks to
+analyse), `storage = "own"` (analyses, so each track is analysed once),
+`network = ["$server"]` (the AudioMuse-AI address; nothing else is reached).
 
 ## Build
 

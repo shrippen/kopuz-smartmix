@@ -1,7 +1,14 @@
 //! What the plugin needs from the host, behind a trait so the logic runs
 //! natively against a fake. Outside wasm there is no host.
 
-pub use kopuz_plugin_sdk::integration::audiomuse::Mix;
+use std::cell::RefCell;
+
+use kopuz_plugin_sdk::http::{Client, Error as HttpError, Pending};
+use kopuz_plugin_sdk::info;
+use kopuz_plugin_sdk::integration::Settings;
+
+pub use crate::audiomuse::Mix;
+use crate::audiomuse::{Failure, Method, Muse, Net, Reply, Request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
@@ -45,8 +52,92 @@ pub trait Host {
     }
 }
 
-/// The host the plugin runs under.
-pub struct Wasm;
+/// AudioMuse-AI's requests, through kopuz's background HTTP.
+pub struct Http;
+
+impl Net for Http {
+    type Job = Pending;
+
+    fn start(&self, request: &Request) -> Result<Pending, Failure> {
+        let method = match request.method {
+            Method::Get => "GET",
+            Method::Post => "POST",
+        };
+        let mut call = Client::new()
+            .request(method, &request.url)
+            .query(&request.query)
+            .timeout(request.timeout);
+        if !request.bearer.is_empty() {
+            call = call.bearer_auth(&request.bearer);
+        }
+        if let Some(body) = &request.body {
+            call = call
+                .body(body.as_bytes())
+                .header("Content-Type", "application/json");
+        }
+
+        // Outside wasm there is no host to take the request.
+        if cfg!(not(target_arch = "wasm32")) {
+            return Err(Failure::Unreachable);
+        }
+        call.start().map_err(failure)
+    }
+
+    fn collect(&self, job: Pending) -> Result<Result<Reply, Failure>, Pending> {
+        let answer = job.collect()?;
+        Ok(answer.map_err(failure).map(|response| Reply {
+            status: response.status(),
+            body: response.into_bytes(),
+        }))
+    }
+}
+
+fn failure(error: HttpError) -> Failure {
+    match error {
+        HttpError::Denied(_) | HttpError::Request(_) => Failure::Refused,
+        HttpError::Timeout => Failure::TimedOut,
+        _ => Failure::Unreachable,
+    }
+}
+
+/// The host the plugin runs under. It holds AudioMuse-AI's running
+/// requests, which kopuz keeps for as long as the plugin's instance lives.
+pub struct Wasm {
+    muse: Option<RefCell<Muse<Http>>>,
+}
+
+impl Wasm {
+    /// Without an address, or with one that is not http(s), AudioMuse-AI
+    /// has no plan for any pair.
+    pub fn new(settings: &Settings) -> Wasm {
+        let url = settings.get("url").unwrap_or_default();
+        let token = settings.get("token").unwrap_or_default();
+        if url.is_empty() {
+            return Wasm { muse: None };
+        }
+
+        let muse = Muse::new(Http, url, token)
+            .inspect_err(|error| info!("smartmix: not asking AudioMuse-AI: {error}"))
+            .ok();
+        Wasm {
+            muse: muse.map(RefCell::new),
+        }
+    }
+
+    fn muse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+        let Some(muse) = &self.muse else {
+            return Mix::Unavailable;
+        };
+        muse.borrow_mut().mix(outgoing, incoming)
+    }
+
+    fn muse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
+        let Some(muse) = &self.muse else {
+            return vec![None; keys.len()];
+        };
+        muse.borrow().tempos(keys)
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 mod imports {
@@ -85,11 +176,11 @@ impl Host for Wasm {
     }
 
     fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
-        kopuz_plugin_sdk::integration::audiomuse::transition(outgoing, incoming)
+        self.muse_mix(outgoing, incoming)
     }
 
     fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
-        kopuz_plugin_sdk::integration::audiomuse::tempos(keys)
+        self.muse_tempos(keys)
     }
 }
 
@@ -113,5 +204,13 @@ impl Host for Wasm {
 
     fn tempos(&self, _: &[String]) -> Result<Vec<Option<f32>>, String> {
         Err("there is no host outside wasm".into())
+    }
+
+    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+        self.muse_mix(outgoing, incoming)
+    }
+
+    fn audiomuse_tempos(&self, keys: &[String]) -> Vec<Option<f32>> {
+        self.muse_tempos(keys)
     }
 }

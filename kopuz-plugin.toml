@@ -5,13 +5,28 @@ api = "0.2"
 description = "Mixes into the next track on the beat, as AudioMuse-AI plans it or from its own analysis."
 
 [permissions]
+network = ["$server"]
 library = "read"
 audio = "read"
 storage = "own"
 
 [integration]
+server = "url"
 provides = ["transitions"]
 audio-if = { field = "source", values = ["auto", "local"] }
+
+[[integration.field]]
+key = "url"
+label = "AudioMuse-AI address"
+kind = "url"
+placeholder = "http://audiomuse.local:8000"
+help = "Leave empty to analyse on this device only."
+
+[[integration.field]]
+key = "token"
+label = "AudioMuse-AI token"
+kind = "secret"
+help = "Sent as a bearer token, for a server that asks for one."
 
 [[integration.field]]
 key = "source"
@@ -24,7 +39,7 @@ options = [
     { value = "audiomuse", label = "AudioMuse-AI" },
     { value = "local", label = "This device" },
 ]
-help = "Auto asks AudioMuse-AI first and analyses here when it does not know the songs. Analysing here downloads whole tracks and uses more battery, so phones start with AudioMuse-AI."
+help = "Auto asks AudioMuse-AI first, when it has an address, and analyses here when it does not know the songs. Analysing here downloads whole tracks and uses more battery, so phones start with AudioMuse-AI."
 
 [[integration.field]]
 key = "bars"
