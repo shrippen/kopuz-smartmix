@@ -80,7 +80,7 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 | Which tracks are mixed at all (trust, key rule, AudioMuse-AI or local) | `src/lib.rs`; the trust thresholds in `src/analysis.rs`, and `beat::CONFIDENT` for a track without a tempo tag |
 | Better tempo, beat or downbeat detection | `beat/` only |
 | Key detection or which keys go together | `src/key.rs` |
-| Store more per track | `src/record.rs` (raise the format version), the store key prefix in `src/analysis.rs` |
+| Store more per track | `src/record.rs` (raise the format version; the store key follows it) |
 | Another AudioMuse-AI request, or reading its answers differently | `src/audiomuse.rs` (and the fake in its tests) |
 | Use another host API | `src/host.rs` (trait, real host), the fakes in the tests of `src/lib.rs` and `src/analysis.rs`, the permission in `kopuz-plugin.toml` and its reason under "Permissions" in `README.md` |
 | Handle unsteady grids differently | `src/grid.rs` |

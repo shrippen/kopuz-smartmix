@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn the_key_carries_the_version() {
-        assert_eq!(store_key("head", "t1"), format!("v{VERSION}:head:t1"));
+        assert_eq!(store_key("head", "t1"), "v1:head:t1");
     }
 
     #[test]
