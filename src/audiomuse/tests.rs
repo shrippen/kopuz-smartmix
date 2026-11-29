@@ -400,3 +400,76 @@ fn statuses_and_failures_map_to_errors() {
     assert_eq!(body_of(Err(Failure::TimedOut)), Err(Error::TimedOut));
     assert_eq!(body_of(Err(Failure::Refused)), Err(Error::Refused));
 }
+
+fn pair(n: usize) -> Pair {
+    (format!("from{n}"), format!("to{n}"))
+}
+
+/// Whether the plan of `pair` is still held, not asked for again.
+fn pair_is_kept(muse: &mut Muse<&Fake>, pair: &Pair) -> bool {
+    muse.mix(&pair.0, &pair.1) == Mix::Unavailable
+}
+
+#[test]
+fn the_oldest_pair_falls_out_past_the_limit() {
+    let fake = Fake::default();
+    let mut muse = muse(&fake);
+
+    for n in 0..KEPT_PAIRS {
+        muse.finish(pair(n), None);
+    }
+    assert!(pair_is_kept(&mut muse, &pair(0)));
+
+    muse.finish(pair(KEPT_PAIRS), None);
+    assert!(!pair_is_kept(&mut muse, &pair(0)));
+    assert!(pair_is_kept(&mut muse, &pair(1)));
+    assert!(pair_is_kept(&mut muse, &pair(KEPT_PAIRS)));
+}
+
+#[test]
+fn a_pair_finished_again_is_the_newest() {
+    let fake = Fake::default();
+    let mut muse = muse(&fake);
+
+    for n in 0..KEPT_PAIRS {
+        muse.finish(pair(n), None);
+    }
+    muse.finish(pair(0), None);
+    muse.finish(pair(KEPT_PAIRS), None);
+
+    assert!(pair_is_kept(&mut muse, &pair(0)));
+    assert!(!pair_is_kept(&mut muse, &pair(1)));
+}
+
+fn tempo_of(muse: &Muse<&Fake>, n: usize) -> Option<f32> {
+    muse.tempos(&[format!("t{n}")])[0]
+}
+
+#[test]
+fn the_oldest_tempo_falls_out_past_the_limit() {
+    let fake = Fake::default();
+    let mut muse = muse(&fake);
+
+    for n in 0..=KEPT_TEMPOS {
+        muse.remember_tempo(format!("t{n}"), 120.);
+    }
+
+    assert_eq!(tempo_of(&muse, 0), None);
+    assert_eq!(tempo_of(&muse, 1), Some(120.));
+    assert_eq!(tempo_of(&muse, KEPT_TEMPOS), Some(120.));
+}
+
+#[test]
+fn a_tempo_remembered_again_is_the_newest_and_updated() {
+    let fake = Fake::default();
+    let mut muse = muse(&fake);
+
+    for n in 0..KEPT_TEMPOS {
+        muse.remember_tempo(format!("t{n}"), 120.);
+    }
+    muse.remember_tempo("t0".into(), 100.);
+    muse.remember_tempo(format!("t{KEPT_TEMPOS}"), 120.);
+
+    assert_eq!(tempo_of(&muse, 0), Some(100.));
+    assert_eq!(tempo_of(&muse, 1), None);
+}
