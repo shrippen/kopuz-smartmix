@@ -28,7 +28,7 @@ use kopuz_plugin_sdk::integration::{
 };
 
 use analysis::{beats_at, trusted};
-use host::{End, Host, Mix, Wasm};
+use host::{End, Host, MuseAnswer, Wasm};
 use plan::Planned;
 use record::EndBeats;
 use style::{KeyRule, Style};
@@ -137,7 +137,7 @@ fn answer_with<H: Host>(
     let mut again_ms = None;
     if style.source.asks_audiomuse() {
         match host.audiomuse_mix(&outgoing.key, &incoming.key) {
-            Mix::Ready(plan) => {
+            MuseAnswer::Ready(plan) => {
                 info!(
                     "smartmix: mixing {} into {} as AudioMuse-AI plans, from {:.1} s",
                     outgoing.title, incoming.title, plan.start
@@ -147,8 +147,8 @@ fn answer_with<H: Host>(
                     again_ms: None,
                 };
             }
-            Mix::Pending => again_ms = Some(AGAIN_MS),
-            Mix::Unavailable => {}
+            MuseAnswer::Pending => again_ms = Some(AGAIN_MS),
+            MuseAnswer::Unavailable => {}
         }
     }
     if !style.source.plans_here() {
@@ -197,13 +197,13 @@ mod tests {
 
     /// A host with no audio, whose AudioMuse-AI answers `mix`; counts what is asked.
     struct Fake {
-        mix: RefCell<Option<Mix>>,
+        mix: RefCell<Option<MuseAnswer>>,
         excerpts: Cell<u32>,
         asked: Cell<u32>,
     }
 
     impl Fake {
-        fn answering(mix: Mix) -> Fake {
+        fn answering(mix: MuseAnswer) -> Fake {
             Fake {
                 mix: RefCell::new(Some(mix)),
                 excerpts: Cell::new(0),
@@ -229,9 +229,12 @@ mod tests {
         fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String> {
             Ok(vec![None; keys.len()])
         }
-        fn audiomuse_mix(&self, _: &str, _: &str) -> Mix {
+        fn audiomuse_mix(&self, _: &str, _: &str) -> MuseAnswer {
             self.asked.set(self.asked.get() + 1);
-            self.mix.borrow_mut().take().unwrap_or(Mix::Unavailable)
+            self.mix
+                .borrow_mut()
+                .take()
+                .unwrap_or(MuseAnswer::Unavailable)
         }
     }
 
@@ -279,7 +282,7 @@ mod tests {
 
     #[test]
     fn audiomuse_plan_is_taken_and_nothing_is_analysed() {
-        let host = Fake::answering(Mix::Ready(served_plan()));
+        let host = Fake::answering(MuseAnswer::Ready(served_plan()));
         let answer = answer_with(&host, &with(Source::Auto), &song("a"), &song("b"));
         assert_eq!(answer.plan, Some(served_plan()));
         assert_eq!(answer.again_ms, None);
@@ -288,7 +291,7 @@ mod tests {
 
     #[test]
     fn while_audiomuse_analyses_the_local_plan_stands_in_and_kopuz_asks_again() {
-        let host = Fake::answering(Mix::Pending);
+        let host = Fake::answering(MuseAnswer::Pending);
         let answer = answer_with(&host, &with(Source::Auto), &song("a"), &song("b"));
         assert_eq!(answer.again_ms, Some(AGAIN_MS));
         assert!(host.excerpts.get() > 0, "planned here meanwhile");
@@ -296,7 +299,7 @@ mod tests {
 
     #[test]
     fn only_audiomuse_never_analyses_here() {
-        let host = Fake::answering(Mix::Pending);
+        let host = Fake::answering(MuseAnswer::Pending);
         let answer = answer_with(&host, &with(Source::AudioMuse), &song("a"), &song("b"));
         assert_eq!((answer.plan, answer.again_ms), (None, Some(AGAIN_MS)));
         assert_eq!(host.excerpts.get(), 0);
@@ -304,7 +307,7 @@ mod tests {
 
     #[test]
     fn only_this_device_never_asks_audiomuse() {
-        let host = Fake::answering(Mix::Ready(served_plan()));
+        let host = Fake::answering(MuseAnswer::Ready(served_plan()));
         let answer = answer_with(&host, &with(Source::Local), &song("a"), &song("b"));
         assert_eq!(answer.plan, None, "no audio here yet");
         assert_eq!(host.asked.get(), 0);

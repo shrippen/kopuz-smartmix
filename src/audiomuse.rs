@@ -80,7 +80,7 @@ pub trait Net {
 // One value per call; a box would only add a step for every reader.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
-pub enum Mix {
+pub enum MuseAnswer {
     Ready(TransitionPlan),
     /// Asked; the server is still working.
     Pending,
@@ -275,7 +275,7 @@ fn body_of(answer: Result<Reply, Failure>) -> Result<Vec<u8>, Error> {
 }
 
 /// What the running request is waiting for.
-#[allow(clippy::large_enum_variant)] // one per call, like `Mix`
+#[allow(clippy::large_enum_variant)] // one per call, like `MuseAnswer`
 enum Stage<J> {
     Fades(J),
     Transition(J),
@@ -284,7 +284,7 @@ enum Stage<J> {
 }
 
 /// The requests for the pair asked last.
-struct Job<J> {
+struct PairRequests<J> {
     pair: Pair,
     stage: Stage<J>,
     scores: Vec<(String, J)>,
@@ -294,7 +294,7 @@ pub struct Muse<N: Net> {
     net: N,
     base: String,
     token: String,
-    job: Option<Job<N::Job>>,
+    job: Option<PairRequests<N::Job>>,
     known: Bounded<Pair, Option<TransitionPlan>>,
     tempos: Bounded<String, f32>,
 }
@@ -339,7 +339,7 @@ impl<N: Net> Muse<N> {
     }
 
     /// Fade points for the pair, and a tempo request for each song.
-    fn begin(&self, pair: Pair) -> Result<Job<N::Job>, Error> {
+    fn begin(&self, pair: Pair) -> Result<PairRequests<N::Job>, Error> {
         let body = serde_json::json!({ "item_ids": [&pair.0, &pair.1], "keep_order": true });
         let fades = self.request(
             Method::Post,
@@ -366,7 +366,7 @@ impl<N: Net> Muse<N> {
             })
             .collect();
 
-        Ok(Job {
+        Ok(PairRequests {
             pair,
             stage,
             scores,
@@ -393,8 +393,8 @@ impl<N: Net> Muse<N> {
     }
 
     /// Moves what has come in forward; the job back while it runs.
-    fn step(&mut self, job: Job<N::Job>) -> Job<N::Job> {
-        let Job {
+    fn step(&mut self, job: PairRequests<N::Job>) -> PairRequests<N::Job> {
+        let PairRequests {
             pair,
             stage,
             scores,
@@ -406,7 +406,7 @@ impl<N: Net> Muse<N> {
             planned => planned,
         };
 
-        Job {
+        PairRequests {
             pair,
             stage,
             scores,
@@ -476,18 +476,20 @@ impl<N: Net> Muse<N> {
         self.tempos.insert(id, tempo);
     }
 
-    fn finish(&mut self, pair: Pair, plan: Option<TransitionPlan>) -> Mix {
+    fn finish(&mut self, pair: Pair, plan: Option<TransitionPlan>) -> MuseAnswer {
         self.known.insert(pair, plan.clone());
 
-        plan.map_or(Mix::Unavailable, Mix::Ready)
+        plan.map_or(MuseAnswer::Unavailable, MuseAnswer::Ready)
     }
 
     /// Where the plan for `from` into `to` stands. Never waits: the first
     /// call for a pair asks the server, dropping the pair still running.
-    pub fn mix(&mut self, from: &str, to: &str) -> Mix {
+    pub fn mix(&mut self, from: &str, to: &str) -> MuseAnswer {
         let pair = (from.to_string(), to.to_string());
         if let Some(plan) = self.known.get(&pair) {
-            return plan.clone().map_or(Mix::Unavailable, Mix::Ready);
+            return plan
+                .clone()
+                .map_or(MuseAnswer::Unavailable, MuseAnswer::Ready);
         }
 
         let mut job = match self.job.take() {
@@ -496,7 +498,7 @@ impl<N: Net> Muse<N> {
                 Ok(job) => job,
                 Err(error) => {
                     info!("smartmix: could not ask AudioMuse-AI: {error}");
-                    return Mix::Unavailable;
+                    return MuseAnswer::Unavailable;
                 }
             },
         };
@@ -506,7 +508,7 @@ impl<N: Net> Muse<N> {
             Stage::Planned(plan) if job.scores.is_empty() => self.finish(pair, plan),
             _ => {
                 self.job = Some(job);
-                Mix::Pending
+                MuseAnswer::Pending
             }
         }
     }

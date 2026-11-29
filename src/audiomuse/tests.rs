@@ -119,10 +119,10 @@ fn muse(fake: &Fake) -> Muse<&Fake> {
 /// The fade points are in and the transition is asked.
 fn at_transition(fake: &Fake, muse: &mut Muse<&Fake>) {
     fake.route(FADE, 200, FADES);
-    assert_eq!(muse.mix("a", "b"), Mix::Pending);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending);
     fake.ready(FADE);
     fake.ready(SCORE);
-    assert_eq!(muse.mix("a", "b"), Mix::Pending);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending);
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn the_first_ask_starts_the_fade_points_and_both_tempos() {
     let fake = Fake::default();
     let mut muse = muse(&fake);
 
-    assert_eq!(muse.mix("a", "b"), Mix::Pending);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending);
 
     let fades = &fake.sent_to(FADE)[0];
     assert_eq!(fades.method, Method::Post);
@@ -150,9 +150,9 @@ fn asking_again_while_it_runs_sends_nothing_new() {
     let fake = Fake::default();
     let mut muse = muse(&fake);
 
-    assert_eq!(muse.mix("a", "b"), Mix::Pending);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending);
     let sent = fake.sent.borrow().len();
-    assert_eq!(muse.mix("a", "b"), Mix::Pending);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending);
     assert_eq!(fake.sent.borrow().len(), sent);
 }
 
@@ -183,11 +183,11 @@ fn pending_becomes_the_plan_once_the_transition_is_in() {
     let mut muse = muse(&fake);
     at_transition(&fake, &mut muse);
 
-    assert_eq!(muse.mix("a", "b"), Mix::Pending, "still running");
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending, "still running");
     fake.route(TRANSITION, 200, PLAN);
     fake.ready(TRANSITION);
 
-    let Mix::Ready(plan) = muse.mix("a", "b") else {
+    let MuseAnswer::Ready(plan) = muse.mix("a", "b") else {
         panic!("no plan");
     };
     assert_eq!(
@@ -201,7 +201,7 @@ fn pending_becomes_the_plan_once_the_transition_is_in() {
     assert_eq!(plan.incoming.highpass_hz, Some(vec![100., 200.]));
 
     let before = fake.sent.borrow().len();
-    assert!(matches!(muse.mix("a", "b"), Mix::Ready(_)), "kept");
+    assert!(matches!(muse.mix("a", "b"), MuseAnswer::Ready(_)), "kept");
     assert_eq!(fake.sent.borrow().len(), before, "not asked again");
 }
 
@@ -210,11 +210,11 @@ fn a_new_pair_drops_the_pending_one() {
     let fake = Fake::default();
     let mut muse = muse(&fake);
 
-    assert_eq!(muse.mix("a", "b"), Mix::Pending);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending);
     let started = fake.sent.borrow().len();
     assert_eq!(fake.dropped.get(), 0);
 
-    assert_eq!(muse.mix("c", "d"), Mix::Pending);
+    assert_eq!(muse.mix("c", "d"), MuseAnswer::Pending);
 
     assert_eq!(fake.dropped.get(), started, "all three of a, b discarded");
     let fades = fake.sent_to(FADE);
@@ -230,12 +230,12 @@ fn tempos_come_with_the_pair_and_a_zero_or_null_is_none() {
     let fake = Fake::default();
     let mut muse = muse(&fake);
     fake.route(FADE, 200, "{}");
-    assert_eq!(muse.mix("a", "b"), Mix::Pending);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending);
     fake.ready(FADE);
     fake.ready(SCORE);
     fake.route(SCORE, 200, r#"{"item_id":"x","tempo":125.5,"key":null}"#);
 
-    assert_eq!(muse.mix("a", "b"), Mix::Unavailable);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Unavailable);
 
     assert_eq!(
         muse.tempos(&["a".into(), "b".into(), "z".into()]),
@@ -244,15 +244,15 @@ fn tempos_come_with_the_pair_and_a_zero_or_null_is_none() {
 
     fake.route(SCORE, 200, r#"{"tempo":0.0}"#);
     let mut other = Muse::new(&fake, "http://muse.test", "").expect("client");
-    assert_eq!(other.mix("c", "d"), Mix::Pending);
+    assert_eq!(other.mix("c", "d"), MuseAnswer::Pending);
     fake.ready(FADE);
     fake.ready(SCORE);
-    assert_eq!(other.mix("c", "d"), Mix::Unavailable);
+    assert_eq!(other.mix("c", "d"), MuseAnswer::Unavailable);
     assert_eq!(other.tempos(&["c".into()]), [None]);
 }
 
 /// The pair's answer after the fade points came back as `status`/`body`.
-fn after_fades(status: u16, body: &str) -> Mix {
+fn after_fades(status: u16, body: &str) -> MuseAnswer {
     let fake = Fake::default();
     let mut muse = muse(&fake);
     fake.route(FADE, status, body);
@@ -263,7 +263,7 @@ fn after_fades(status: u16, body: &str) -> Mix {
 }
 
 /// The pair's answer after the transition came back as `status`/`body`.
-fn after_transition(status: u16, body: &str) -> Mix {
+fn after_transition(status: u16, body: &str) -> MuseAnswer {
     let fake = Fake::default();
     let mut muse = muse(&fake);
     at_transition(&fake, &mut muse);
@@ -275,15 +275,21 @@ fn after_transition(status: u16, body: &str) -> Mix {
 #[test]
 fn what_the_server_cannot_plan_is_unavailable() {
     // A song without fade points, an old instance, a login it refuses.
-    assert_eq!(after_fades(200, UNKNOWN), Mix::Unavailable);
-    assert_eq!(after_fades(200, r#"{"results":[]}"#), Mix::Unavailable);
-    assert_eq!(after_fades(404, ""), Mix::Unavailable);
-    assert_eq!(after_fades(503, ""), Mix::Unavailable);
-    assert_eq!(after_fades(401, ""), Mix::Unavailable);
-    assert_eq!(after_fades(200, "<html></html>"), Mix::Unavailable);
-    assert_eq!(after_transition(400, ""), Mix::Unavailable);
-    assert_eq!(after_transition(500, ""), Mix::Unavailable);
-    assert_eq!(after_transition(200, "<html></html>"), Mix::Unavailable);
+    assert_eq!(after_fades(200, UNKNOWN), MuseAnswer::Unavailable);
+    assert_eq!(
+        after_fades(200, r#"{"results":[]}"#),
+        MuseAnswer::Unavailable
+    );
+    assert_eq!(after_fades(404, ""), MuseAnswer::Unavailable);
+    assert_eq!(after_fades(503, ""), MuseAnswer::Unavailable);
+    assert_eq!(after_fades(401, ""), MuseAnswer::Unavailable);
+    assert_eq!(after_fades(200, "<html></html>"), MuseAnswer::Unavailable);
+    assert_eq!(after_transition(400, ""), MuseAnswer::Unavailable);
+    assert_eq!(after_transition(500, ""), MuseAnswer::Unavailable);
+    assert_eq!(
+        after_transition(200, "<html></html>"),
+        MuseAnswer::Unavailable
+    );
 }
 
 #[test]
@@ -295,9 +301,9 @@ fn a_failed_request_is_unavailable_and_is_remembered() {
     fake.ready(FADE);
     fake.ready(SCORE);
 
-    assert_eq!(muse.mix("a", "b"), Mix::Unavailable);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Unavailable);
     let before = fake.sent.borrow().len();
-    assert_eq!(muse.mix("a", "b"), Mix::Unavailable);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Unavailable);
     assert_eq!(fake.sent.borrow().len(), before);
 }
 
@@ -309,9 +315,9 @@ fn a_plan_waits_for_the_tempos_still_running() {
     muse.mix("a", "b");
     fake.ready(FADE);
 
-    assert_eq!(muse.mix("a", "b"), Mix::Pending, "scores still run");
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Pending, "scores still run");
     fake.ready(SCORE);
-    assert_eq!(muse.mix("a", "b"), Mix::Unavailable);
+    assert_eq!(muse.mix("a", "b"), MuseAnswer::Unavailable);
 }
 
 #[test]
@@ -408,7 +414,7 @@ fn pair(n: usize) -> Pair {
 
 /// Whether the plan of `pair` is still held, not asked for again.
 fn pair_is_kept(muse: &mut Muse<&Fake>, pair: &Pair) -> bool {
-    muse.mix(&pair.0, &pair.1) == Mix::Unavailable
+    muse.mix(&pair.0, &pair.1) == MuseAnswer::Unavailable
 }
 
 #[test]

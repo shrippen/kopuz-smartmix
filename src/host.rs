@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use kopuz_plugin_sdk::http::{Client, Error as HttpError, Pending};
 use kopuz_plugin_sdk::info;
 
-pub use crate::audiomuse::Mix;
+pub use crate::audiomuse::MuseAnswer;
 use crate::audiomuse::{Failure, Method, Muse, Net, Reply, Request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,9 +40,9 @@ pub trait Host {
     fn tempos(&self, keys: &[String]) -> Result<Vec<Option<f32>>, String>;
 
     /// AudioMuse-AI's plan for the pair; never waits.
-    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
         let _ = (outgoing, incoming);
-        Mix::Unavailable
+        MuseAnswer::Unavailable
     }
 
     /// The tempos AudioMuse-AI measured, where it has them.
@@ -121,9 +121,9 @@ impl Wasm {
         }
     }
 
-    fn muse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+    fn muse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
         let Some(muse) = &self.muse else {
-            return Mix::Unavailable;
+            return MuseAnswer::Unavailable;
         };
         muse.borrow_mut().mix(outgoing, incoming)
     }
@@ -172,7 +172,7 @@ impl Host for Wasm {
         imports::library::tempos(keys)
     }
 
-    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
         self.muse_mix(outgoing, incoming)
     }
 
@@ -203,7 +203,7 @@ impl Host for Wasm {
         Err("there is no host outside wasm".into())
     }
 
-    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> Mix {
+    fn audiomuse_mix(&self, outgoing: &str, incoming: &str) -> MuseAnswer {
         self.muse_mix(outgoing, incoming)
     }
 
