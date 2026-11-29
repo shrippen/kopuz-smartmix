@@ -3,9 +3,9 @@
 
 use std::cell::RefCell;
 
+use crate::style::Server;
 use kopuz_plugin_sdk::http::{Client, Error as HttpError, Pending};
 use kopuz_plugin_sdk::info;
-use kopuz_plugin_sdk::integration::Settings;
 
 pub use crate::audiomuse::Mix;
 use crate::audiomuse::{Failure, Method, Muse, Net, Reply, Request};
@@ -109,9 +109,8 @@ pub struct Wasm {
 impl Wasm {
     /// Without an address, or with one that is not http(s), AudioMuse-AI
     /// has no plan for any pair.
-    pub fn new(settings: &Settings) -> Wasm {
-        let url = settings.get("url").unwrap_or_default();
-        let token = settings.get("token").unwrap_or_default();
+    pub fn new(server: &Server) -> Wasm {
+        let Server { url, token } = server;
         if url.is_empty() {
             return Wasm { muse: None };
         }

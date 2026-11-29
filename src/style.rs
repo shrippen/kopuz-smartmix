@@ -68,9 +68,17 @@ pub enum KeyRule {
     Match,
 }
 
+/// The AudioMuse-AI server to ask; an empty address asks none.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Server {
+    pub url: String,
+    pub token: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Style {
     pub source: Source,
+    pub server: Server,
     /// Analyses kept in the store, per track.
     pub keep: u32,
     /// Where A's high-pass ends, `None` for no sweep.
@@ -88,6 +96,7 @@ impl Default for Style {
     fn default() -> Self {
         Style {
             source: Source::Auto,
+            server: Server::default(),
             keep: DEFAULT_KEEP,
             sweep_hz: Some(LIGHT_SWEEP_HZ),
             mid_dip_db: DEFAULT_MID_DIP_DB,
@@ -110,6 +119,10 @@ impl Style {
                 Some("audiomuse") => Source::AudioMuse,
                 Some("local") => Source::Local,
                 _ => base.source,
+            },
+            server: Server {
+                url: get("url").unwrap_or_default().to_string(),
+                token: get("token").unwrap_or_default().to_string(),
             },
             keep: get("max-analyses")
                 .and_then(|value| value.parse().ok())
@@ -175,6 +188,8 @@ mod tests {
     fn every_setting_is_read() {
         let style = Style::from_settings(&settings(&[
             ("source", "audiomuse"),
+            ("url", " http://muse:8000 "),
+            ("token", "t0k"),
             ("max-analyses", "20"),
             ("sweep", "strong"),
             ("mid-dip", "-9"),
@@ -188,6 +203,10 @@ mod tests {
             style,
             Style {
                 source: Source::AudioMuse,
+                server: Server {
+                    url: "http://muse:8000".into(),
+                    token: "t0k".into(),
+                },
                 keep: 20,
                 sweep_hz: Some(STRONG_SWEEP_HZ),
                 mid_dip_db: -9.,

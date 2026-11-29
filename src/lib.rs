@@ -170,9 +170,10 @@ fn answer_with<H: Host>(
 
 impl Integration for SmartMix {
     fn open(settings: Settings) -> Self {
+        let style = Style::from_settings(&settings);
         SmartMix {
-            style: Style::from_settings(&settings),
-            host: Wasm::new(&settings),
+            host: Wasm::new(&style.server),
+            style,
         }
     }
 
