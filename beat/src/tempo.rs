@@ -1,5 +1,7 @@
 //! Tempo from the autocorrelation of the onset envelope.
 
+use crate::peaks::smooth;
+
 const MIN_BPM: f32 = 70.0;
 const MAX_BPM: f32 = 180.0;
 /// Soft preference for the middle of the range (geometric mean of 87 and 174,
@@ -77,14 +79,7 @@ pub(crate) fn estimate(env: &[f32], rate: f32) -> Option<Tempo> {
 /// Smooths one-frame spikes so a fractional lag does not lose the peak to
 /// rounding (else 52 frames costs more than 103 and 174 BPM reads as 87).
 fn widen(x: &[f32]) -> Vec<f32> {
-    let mut out = x.to_vec();
-    for _ in 0..WIDEN_PASSES {
-        let prev = out.clone();
-        for i in 1..prev.len() - 1 {
-            out[i] = 0.25 * prev[i - 1] + 0.5 * prev[i] + 0.25 * prev[i + 1];
-        }
-    }
-    out
+    (0..WIDEN_PASSES).fold(x.to_vec(), |out, _| smooth(&out))
 }
 
 /// The peak near half of `lag` if it is at least `OCTAVE_RATIO` of the one
