@@ -87,13 +87,10 @@ mod tests {
 
     fn grid(downbeats: Vec<f64>, residual_ms: f32) -> EndBeats {
         EndBeats {
-            bpm: 120.,
-            confidence: 1.,
             residual_ms,
-            downbeat_confidence: 1.,
-            key: None,
             loudness_db: vec![0.; downbeats.len().saturating_sub(1)],
             downbeats,
+            ..EndBeats::fixture()
         }
     }
 
