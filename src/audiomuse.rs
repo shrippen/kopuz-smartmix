@@ -251,13 +251,19 @@ fn fade_points(body: &[u8], pair: &Pair) -> Result<(f64, f64), Error> {
     out.zip(enter).ok_or(Error::Unknown)
 }
 
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Error {
+        match failure {
+            Failure::Unreachable => Error::Unreachable,
+            Failure::TimedOut => Error::TimedOut,
+            Failure::Refused => Error::Refused,
+        }
+    }
+}
+
 /// The body of a successful answer.
 fn body_of(answer: Result<Reply, Failure>) -> Result<Vec<u8>, Error> {
-    let reply = answer.map_err(|failure| match failure {
-        Failure::Unreachable => Error::Unreachable,
-        Failure::TimedOut => Error::TimedOut,
-        Failure::Refused => Error::Refused,
-    })?;
+    let reply = answer?;
 
     match reply.status {
         UNAUTHORIZED | FORBIDDEN => Err(Error::Rejected),
@@ -330,11 +336,7 @@ impl<N: Net> Muse<N> {
     }
 
     fn start(&self, request: &Request) -> Result<N::Job, Error> {
-        self.net.start(request).map_err(|failure| match failure {
-            Failure::Unreachable => Error::Unreachable,
-            Failure::TimedOut => Error::TimedOut,
-            Failure::Refused => Error::Refused,
-        })
+        Ok(self.net.start(request)?)
     }
 
     /// Fade points for the pair, and a tempo request for each song.
