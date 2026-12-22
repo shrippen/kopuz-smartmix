@@ -32,7 +32,7 @@ use kopuz_plugin_sdk::integration::{
     Integration, Settings, Song, TransitionAnswer, TransitionPlan,
 };
 
-use analysis::{beats_at, known, trusted};
+use analysis::{Reach, beats_at, known, trusted};
 use host::{End, Host, MuseAnswer, Wasm};
 use key::Key;
 use plan::Planned;
@@ -101,16 +101,17 @@ fn transition_with<H: Host>(
     incoming: &Song,
 ) -> Result<Local, String> {
     // Each way out says why, so a transition that only crossfades can be told apart.
-    let tail_was_known = known(host, &outgoing.key, End::Tail);
-    let Some(tail) = beats_at(host, &outgoing.key, End::Tail, style.keep)? else {
+    let reach = Reach::of(style.bars);
+    let tail_was_known = known(host, &outgoing.key, End::Tail, reach);
+    let Some(tail) = beats_at(host, &outgoing.key, End::Tail, reach, style.keep)? else {
         info!("smartmix: no steady beat at the end of {}", outgoing.title);
         return Ok(Local::Crossfade);
     };
-    let just_stored = !tail_was_known && known(host, &outgoing.key, End::Tail);
-    if just_stored && !known(host, &incoming.key, End::Head) {
+    let just_stored = !tail_was_known && known(host, &outgoing.key, End::Tail, reach);
+    if just_stored && !known(host, &incoming.key, End::Head, reach) {
         return Ok(Local::Unfinished);
     }
-    let Some(head) = beats_at(host, &incoming.key, End::Head, style.keep)? else {
+    let Some(head) = beats_at(host, &incoming.key, End::Head, reach, style.keep)? else {
         info!(
             "smartmix: no steady beat at the start of {}",
             incoming.title

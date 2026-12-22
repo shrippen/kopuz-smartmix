@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### New
+
+- Mix length 32 bars, for techno and house with long intros and outros. It
+  analyses twice as much of each track, so tracks are analysed once more.
+
 ### Fixed
 
 - "Keys: Matching only" now also holds for mixes AudioMuse-AI plans: where

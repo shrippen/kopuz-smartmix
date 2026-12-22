@@ -2,7 +2,7 @@
 //! kept in the plugin's store so a track is analysed once.
 //!
 //! ```text
-//! store "v1:<end>:<track>" --hit--> grid
+//! store "v1:<end>:<track>" --hit--> grid      ("<end>-long" for Reach::Long)
 //!        | miss
 //!        v
 //! excerpt 60 s -> trim silence -> 55 s next to the music -> beat::analyze
@@ -16,14 +16,10 @@ use kopuz_plugin_sdk::warn;
 use crate::host::{Clip, End, Host};
 use crate::key;
 use crate::record::{Cached, EndBeats, decode, encode, store_key};
-use crate::style::{LONG, LOOKBACK_BARS};
+use crate::style::{Bars, EXTRA_LONG, LONG, LOOKBACK_BARS};
 
-const EXCERPT_SECONDS: f32 = 60.;
-/// How much of the excerpt next to the music's edge is analysed.
-const ANALYSIS_SECONDS: f64 = 55.;
-/// Downbeats kept next to the edge: the longest mix, and room before it to
-/// find a phrase.
-const KEEP_DOWNBEATS: usize = LONG + LOOKBACK_BARS;
+/// Room in the excerpt for silence before or after the music.
+const SILENCE_SECONDS: f32 = 5.;
 const SILENCE_WINDOW_SECONDS: f64 = 0.05;
 const SILENCE_DB: f32 = -50.;
 /// Confidence a tempo the track's tag confirms must reach.
@@ -46,6 +42,56 @@ fn level_db(samples: &[f32]) -> f32 {
     }
     let mean_square = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
     (10. * mean_square.log10()).max(QUIET_DB)
+}
+
+/// How far into the track from its edge an analysis reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    Usual,
+    /// Enough bars for a mix of `EXTRA_LONG`.
+    Long,
+}
+
+impl Reach {
+    /// What a mix of `bars` needs.
+    pub fn of(bars: Bars) -> Reach {
+        match bars {
+            Bars::Fixed(bars) if bars > LONG => Reach::Long,
+            _ => Reach::Usual,
+        }
+    }
+
+    /// Seconds of audio asked for; kopuz gives at most 120.
+    fn excerpt_seconds(self) -> f32 {
+        match self {
+            Reach::Usual => 60.,
+            Reach::Long => 120.,
+        }
+    }
+
+    /// Seconds next to the music's edge that are analysed.
+    fn analysis_seconds(self) -> f64 {
+        (self.excerpt_seconds() - SILENCE_SECONDS).into()
+    }
+
+    /// Downbeats kept next to the edge: the longest mix, and room before it
+    /// to find a phrase.
+    fn keep_downbeats(self) -> usize {
+        let longest = match self {
+            Reach::Usual => LONG,
+            Reach::Long => EXTRA_LONG,
+        };
+        longest + LOOKBACK_BARS
+    }
+
+    /// The store entry for `end` of `track`: each reach has its own, so a
+    /// short analysis is not taken for a long one.
+    fn entry(self, track: &str, end: End) -> String {
+        match self {
+            Reach::Usual => store_key(end.name(), track),
+            Reach::Long => store_key(&format!("{}-long", end.name()), track),
+        }
+    }
 }
 
 /// The span of samples between the first and last 50 ms window above -50 dBFS.
@@ -72,9 +118,9 @@ fn bar_loudness(clip: &Clip, downbeats: &[f64]) -> Vec<f32> {
 }
 
 /// The downbeats nearest the music's edge in `clip`, in seconds into the track.
-fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
+fn analyze_clip(clip: &Clip, end: End, reach: Reach) -> Option<EndBeats> {
     let span = music_span(&clip.samples, clip.rate)?;
-    let longest = (ANALYSIS_SECONDS * clip.rate as f64) as usize;
+    let longest = (reach.analysis_seconds() * clip.rate as f64) as usize;
     let segment = match end {
         End::Tail => span.end.saturating_sub(longest).max(span.start)..span.end,
         End::Head => span.start..span.end.min(span.start + longest),
@@ -87,9 +133,10 @@ fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
     let found = beat::analyze(&clip.samples[segment.clone()], clip.rate, edge)?;
     let origin = clip.offset + segment.start as f64 / clip.rate as f64;
     let times: Vec<f64> = found.downbeats.iter().map(|t| origin + t).collect();
+    let keep = reach.keep_downbeats();
     let kept = match end {
-        End::Tail => &times[times.len().saturating_sub(KEEP_DOWNBEATS)..],
-        End::Head => &times[..times.len().min(KEEP_DOWNBEATS)],
+        End::Tail => &times[times.len().saturating_sub(keep)..],
+        End::Head => &times[..times.len().min(keep)],
     };
 
     Some(EndBeats {
@@ -105,14 +152,14 @@ fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
 
 /// What the store holds for `end` of `track`; `None` for a track not
 /// analysed yet, or by another version.
-fn stored<H: Host>(host: &H, track: &str, end: End) -> Option<Cached> {
-    let bytes = host.stored(&store_key(end.name(), track)).ok()??;
+fn stored<H: Host>(host: &H, track: &str, end: End, reach: Reach) -> Option<Cached> {
+    let bytes = host.stored(&reach.entry(track, end)).ok()??;
     decode(&bytes)
 }
 
 /// Whether `beats_at` answers from the store, without decoding anything.
-pub fn known<H: Host>(host: &H, track: &str, end: End) -> bool {
-    stored(host, track, end).is_some()
+pub fn known<H: Host>(host: &H, track: &str, end: End, reach: Reach) -> bool {
+    stored(host, track, end, reach).is_some()
 }
 
 /// The grid at `end` of `track`, `Ok(None)` when it has none. An `Err`
@@ -122,23 +169,24 @@ pub fn beats_at<H: Host>(
     host: &H,
     track: &str,
     end: End,
+    reach: Reach,
     keep: u32,
 ) -> Result<Option<EndBeats>, String> {
-    match stored(host, track, end) {
+    match stored(host, track, end, reach) {
         Some(Cached::Beats(beats)) => return Ok(Some(beats)),
         Some(Cached::Failed) => return Ok(None),
         None => {}
     }
 
-    let clip = host.excerpt(track, end, EXCERPT_SECONDS)?;
-    let beats = analyze_clip(&clip, end);
+    let clip = host.excerpt(track, end, reach.excerpt_seconds())?;
+    let beats = analyze_clip(&clip, end, reach);
     let cached = match &beats {
         Some(beats) => Cached::Beats(beats.clone()),
         None => Cached::Failed,
     };
 
     let saved = host
-        .store(&store_key(end.name(), track), &encode(&cached))
+        .store(&reach.entry(track, end), &encode(&cached))
         .and_then(|()| host.trim(keep.saturating_mul(ENTRIES_PER_TRACK)));
     if let Err(error) = saved {
         warn!("smartmix could not keep an analysis: {error}");
@@ -275,11 +323,13 @@ mod tests {
             offset: 100.,
         }));
 
-        let first = beats_at(&host, "t1", End::Tail, 5000)
+        let first = beats_at(&host, "t1", End::Tail, Reach::Usual, 5000)
             .expect("audio")
             .expect("a grid");
         assert!((first.bpm - 128.).abs() < 2., "bpm {}", first.bpm);
-        assert!(first.downbeats.len() <= KEEP_DOWNBEATS && first.downbeats.len() > 8);
+        assert!(
+            first.downbeats.len() <= Reach::Usual.keep_downbeats() && first.downbeats.len() > 8
+        );
         assert!(first.downbeats.windows(2).all(|p| p[0] < p[1]));
         assert_eq!(first.loudness_db.len(), first.downbeats.len() - 1);
         assert!(first.loudness_db.iter().all(|db| (-40. ..0.).contains(db)));
@@ -289,7 +339,7 @@ mod tests {
         assert!(last <= 160. + 1e-6 && last > 150., "last {last}");
         assert_eq!(host.trimmed.get(), Some(10_000));
 
-        let second = beats_at(&host, "t1", End::Tail, 5000).expect("audio");
+        let second = beats_at(&host, "t1", End::Tail, Reach::Usual, 5000).expect("audio");
         assert_eq!(second, Some(first));
         assert_eq!(host.excerpts.get(), 1);
     }
@@ -305,11 +355,37 @@ mod tests {
             offset: 0.,
         }));
 
-        let grid = beats_at(&host, "t1", End::Head, 5000)
+        let grid = beats_at(&host, "t1", End::Head, Reach::Usual, 5000)
             .expect("audio")
             .expect("a grid");
         assert!(grid.downbeats[0] >= 1.9, "first {}", grid.downbeats[0]);
         assert!(grid.downbeats[0] < 2. + 60. * 4. / 128.);
+    }
+
+    #[test]
+    fn a_long_reach_finds_the_bars_of_an_extra_long_mix() {
+        let host = Fake::default();
+        host.clip.replace(Some(Clip {
+            rate: RATE,
+            samples: clicks(128., 116., 4.),
+            offset: 100.,
+        }));
+        let bars = |reach| {
+            let found = beats_at(&host, "t1", End::Tail, reach, 5000).expect("audio");
+            found.expect("a grid").downbeats.len()
+        };
+
+        assert!(bars(Reach::Usual) <= EXTRA_LONG);
+        // Kept apart: the short analysis does not stand in for the long one.
+        assert_eq!(bars(Reach::Long), EXTRA_LONG + LOOKBACK_BARS);
+        assert_eq!(host.excerpts.get(), 2);
+    }
+
+    #[test]
+    fn only_an_extra_long_mix_needs_the_long_reach() {
+        assert_eq!(Reach::of(Bars::Auto), Reach::Usual);
+        assert_eq!(Reach::of(Bars::Fixed(LONG)), Reach::Usual);
+        assert_eq!(Reach::of(Bars::Fixed(EXTRA_LONG)), Reach::Long);
     }
 
     #[test]
@@ -321,15 +397,21 @@ mod tests {
             offset: 0.,
         }));
 
-        assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
-        assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
+        assert_eq!(
+            beats_at(&host, "t1", End::Head, Reach::Usual, 5000),
+            Ok(None)
+        );
+        assert_eq!(
+            beats_at(&host, "t1", End::Head, Reach::Usual, 5000),
+            Ok(None)
+        );
         assert_eq!(host.excerpts.get(), 1);
     }
 
     #[test]
     fn no_audio_yet_is_not_stored() {
         let host = Fake::default();
-        assert!(beats_at(&host, "t1", End::Head, 5000).is_err());
+        assert!(beats_at(&host, "t1", End::Head, Reach::Usual, 5000).is_err());
         assert!(host.store.borrow().is_empty());
     }
 
@@ -345,7 +427,10 @@ mod tests {
             .borrow_mut()
             .insert(store_key("head", "t1"), vec![0, 1]);
 
-        assert_eq!(beats_at(&host, "t1", End::Head, 5000), Ok(None));
+        assert_eq!(
+            beats_at(&host, "t1", End::Head, Reach::Usual, 5000),
+            Ok(None)
+        );
         assert_eq!(host.excerpts.get(), 1);
     }
 

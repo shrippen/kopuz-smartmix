@@ -33,7 +33,7 @@ kopuz release, it is not listed.
 |---|---|
 | AudioMuse-AI address, AudioMuse-AI token | The server to ask; empty asks none, so Auto and This device analyse here and AudioMuse-AI mixes nothing |
 | Analysis | Auto, AudioMuse-AI only, or this device only |
-| Mix length | Auto (the next track's intro) or 4, 8, 16 bars |
+| Mix length | Auto (the next track's intro, up to 16 bars) or 4, 8, 16, 32 bars. A fixed length that does not fit crossfades; 32 bars need about 75 BPM or more |
 | Start at the outro | Begin where the outro starts, ending with the next intro |
 | Filter sweep | Thin out the playing track as the next comes in |
 | Mid cut, Mid cut on | Lower one track's mids so voices do not clash |

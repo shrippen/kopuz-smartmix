@@ -10,12 +10,17 @@ const STRONG_SWEEP_HZ: f32 = 800.;
 const DEFAULT_MID_DIP_DB: f32 = -6.;
 /// Mid cuts the settings offer, so a typo cannot ask for -60 dB.
 const MID_DIPS_DB: [f32; 4] = [0., -3., -6., -9.];
-/// Mix lengths in bars. Auto picks one of them, a person may fix one.
+/// Mix lengths in bars.
 pub const SHORT: usize = 4;
 pub const MEDIUM: usize = 8;
 pub const LONG: usize = 16;
-/// All of them, shortest first.
-pub const LENGTHS: [usize; 3] = [SHORT, MEDIUM, LONG];
+/// For long intros and outros. Only as a person's choice: it takes twice the
+/// audio to find this many bars.
+pub const EXTRA_LONG: usize = 32;
+/// The lengths auto picks from, shortest first.
+pub const AUTO_LENGTHS: [usize; 3] = [SHORT, MEDIUM, LONG];
+/// The lengths a person may fix.
+const FIXED_LENGTHS: [usize; 4] = [SHORT, MEDIUM, LONG, EXTRA_LONG];
 /// How far before A's last bars the mix may start, to meet its outro.
 pub const LOOKBACK_BARS: usize = 16;
 
@@ -157,7 +162,7 @@ impl Style {
             },
             bars: get("bars")
                 .and_then(|value| value.parse().ok())
-                .filter(|bars| LENGTHS.contains(bars))
+                .filter(|bars| FIXED_LENGTHS.contains(bars))
                 .map_or(base.bars, Bars::Fixed),
             key_rule: match get("key") {
                 Some("match") => KeyRule::Match,
@@ -329,7 +334,7 @@ mod tests {
     fn the_manifest_choices_are_the_style_choices() {
         let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
         let dips: Vec<String> = MID_DIPS_DB.iter().map(f32::to_string).collect();
-        let bars: Vec<String> = LENGTHS.iter().map(usize::to_string).collect();
+        let bars: Vec<String> = FIXED_LENGTHS.iter().map(usize::to_string).collect();
 
         assert_eq!(options(&manifest, "mid-dip"), dips);
         assert_eq!(options(&manifest, "bars")[0], "auto");

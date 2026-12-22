@@ -51,8 +51,9 @@ options = [
     { value = "4", label = "4 bars" },
     { value = "8", label = "8 bars" },
     { value = "16", label = "16 bars" },
+    { value = "32", label = "32 bars" },
 ]
-help = "Auto lasts as long as the next track's intro."
+help = "Auto lasts as long as the next track's intro, up to 16 bars. 32 bars suits music with long intros and outros and analyses twice as much of each track."
 
 [[integration.field]]
 key = "phrases"

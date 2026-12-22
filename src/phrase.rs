@@ -11,7 +11,7 @@
 //! fades out or builds up gets a long mix, two that stay loud a short one.
 
 use crate::record::EndBeats;
-use crate::style::{Bars, LENGTHS, LONG, LOOKBACK_BARS, MEDIUM, Phrases, SHORT, Style};
+use crate::style::{AUTO_LENGTHS, Bars, LONG, LOOKBACK_BARS, MEDIUM, Phrases, SHORT, Style};
 
 /// Bars averaged on each side of a possible section start.
 const SIDE_BARS: usize = 4;
@@ -92,7 +92,10 @@ fn intro_bars(b: &EndBeats, entry: usize) -> Option<usize> {
     let (end, _) = sections(&b.loudness_db)
         .into_iter()
         .find(|&(at, change)| change > 0. && (entry + SHORT..=entry + LONG).contains(&at))?;
-    LENGTHS.into_iter().rev().find(|&bars| bars <= end - entry)
+    AUTO_LENGTHS
+        .into_iter()
+        .rev()
+        .find(|&bars| bars <= end - entry)
 }
 
 /// How far A's last bars lie below its loudest.
@@ -178,6 +181,7 @@ pub fn starts(a: &EndBeats, bars: usize, phrases: Phrases) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::EXTRA_LONG;
 
     const LOUD: f32 = -10.;
     const QUIET: f32 = -20.;
@@ -230,11 +234,18 @@ mod tests {
     }
 
     #[test]
+    fn auto_never_takes_the_extra_long_mix() {
+        let a = grid(levels(&[(LOUD, 20), (QUIET, 40)]));
+        let b = grid(levels(&[(QUIET, 34), (LOUD, 20)]));
+        assert!(!lengths(&a, &b, 2, &auto()).contains(&EXTRA_LONG));
+    }
+
+    #[test]
     fn every_length_is_tried_once() {
         let a = grid(levels(&[(LOUD, 30)]));
         let mut tried = lengths(&a, &a, 2, &auto());
         tried.sort_unstable();
-        assert_eq!(tried, LENGTHS.to_vec());
+        assert_eq!(tried, AUTO_LENGTHS.to_vec());
     }
 
     #[test]
