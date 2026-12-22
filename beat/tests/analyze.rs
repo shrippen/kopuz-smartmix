@@ -165,6 +165,16 @@ fn octave_is_kept() {
     }
 }
 
+#[test]
+fn the_slowest_tempos_do_not_crash() {
+    // Their beat is as long as the search allows, so refining it looks
+    // past the longest lag.
+    for bpm in [69.0, 70.0, 71.0, 72.0] {
+        let x = track(bpm, 11_025, 40.0, 0.1, true);
+        assert!(analyze(&x, 11_025, Edge::End).is_some(), "{bpm} BPM");
+    }
+}
+
 /// Tresillo kicks (3+3+2 sixteenths, twice per bar) with hats on the eighths
 /// and a snare-like burst on beats 2 and 4. The kick spacing of 1.5 beats
 /// invites a 3:2 tempo error.

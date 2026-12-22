@@ -50,7 +50,11 @@ pub(crate) fn estimate(env: &[f32], rate: f32) -> Option<Tempo> {
         return None;
     }
 
-    let acf: Vec<f32> = (0..=3 * max_lag + 3)
+    // As far as `refine` looks: the longest lag, up to half a frame off its
+    // peak and stretched, at its last multiple.
+    let reach = (max_lag + 1) as f32 * (1.0 + REFINE_SPAN);
+    let longest = (HARMONICS as f32 * reach).ceil() as usize;
+    let acf: Vec<f32> = (0..=longest)
         .map(|lag| x.iter().zip(&x[lag..]).map(|(a, b)| a * b).sum::<f32>() / zero)
         .collect();
     let lags = min_lag.max(1)..=max_lag;

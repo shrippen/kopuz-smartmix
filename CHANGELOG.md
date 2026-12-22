@@ -15,6 +15,8 @@
 - On slow devices, a mix planned on the device could be dropped without a
   word: both tracks were analysed in one go, and kopuz stops that after 7 s.
   Each track now gets its own go.
+- Songs around 70 BPM could crash the plugin while it analysed them, each
+  time anew.
 
 ## 0.1.1 — 2026-11-29
 
