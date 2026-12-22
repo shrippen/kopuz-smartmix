@@ -11,6 +11,10 @@ handed over, the outgoing track filtered out.
   so on a phone it starts with AudioMuse-AI only.
 - Tracks without a steady beat (classical, jazz, choirs) keep kopuz's own
   crossfade.
+- Bars of three beats (3/4, waltzes) and other odd bars are recognised and
+  crossfade too, even two waltzes in a row: which beat is the first is told by
+  kick against snare on even and odd beats, and in 3/4 the two trade places
+  every bar. 6/8 with two main beats to a bar is mixed on those.
 - An album played in order is never mixed: where a track is followed by the
   next number of the same disc, kopuz plays on without a fade and does not ask
   the plugin ([`continues_album`][album]). Shuffled tracks of one album are

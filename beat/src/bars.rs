@@ -42,7 +42,7 @@ pub(crate) struct BarStart {
 }
 
 /// Onset strength at each tracked beat; 0 where there is none.
-fn accents(band: &[f32], frames: &[f64], period: f64) -> Vec<f32> {
+pub(crate) fn accents(band: &[f32], frames: &[f64], period: f64) -> Vec<f32> {
     let half = (period * ACCENT_SHARE).max(2.0);
     frames
         .iter()

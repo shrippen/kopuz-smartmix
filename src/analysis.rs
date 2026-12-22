@@ -2,13 +2,14 @@
 //! kept in the plugin's store so a track is analysed once.
 //!
 //! ```text
-//! store "v1:<end>:<track>" --hit--> grid      ("<end>-long" for Reach::Long)
+//! store "v2:<end>:<track>" --hit--> grid      ("<end>-long" for Reach::Long)
 //!        | miss
 //!        v
 //! excerpt 60 s -> trim silence -> 55 s next to the music -> beat::analyze
 //!        -> last/first 32 downbeats, each bar's loudness, the key -> store -> grid
 //! ```
 
+use std::fmt;
 use std::ops::Range;
 
 use kopuz_plugin_sdk::warn;
@@ -194,22 +195,50 @@ pub fn beats_at<H: Host>(
     Ok(beats)
 }
 
-/// Whether `beats` can be trusted: its bars must be sure, a tempo the tag
-/// confirms needs little confidence, a contradicted one none is enough, and
-/// a track with no tag has to sound steady on its own.
-pub fn trusted(beats: &EndBeats, tag: Option<f32>) -> bool {
+/// Why a grid is not mixed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doubt {
+    /// 3/4, 5/4 or another bar that is not four beats.
+    NotFourBeats,
+    UnsureBars,
+    TagDisagrees,
+    UnsteadyTempo,
+}
+
+impl fmt::Display for Doubt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Doubt::NotFourBeats => "not in bars of four beats",
+            Doubt::UnsureBars => "not sure where a bar starts",
+            Doubt::TagDisagrees => "the tempo is not the one in the tag",
+            Doubt::UnsteadyTempo => "no steady tempo",
+        })
+    }
+}
+
+/// Why `beats` cannot be trusted, `None` when it can: its bars must be sure,
+/// a tempo the tag confirms needs little confidence, a contradicted one none
+/// is enough, and a track with no tag has to sound steady on its own.
+pub fn doubt(beats: &EndBeats, tag: Option<f32>) -> Option<Doubt> {
+    // `beat` names no bar start only where it hears another meter.
+    if beats.downbeats.is_empty() {
+        return Some(Doubt::NotFourBeats);
+    }
     if beats.downbeat_confidence < DOWNBEAT_MIN {
-        return false;
+        return Some(Doubt::UnsureBars);
     }
     let Some(tag) = tag.filter(|tag| *tag > 0.) else {
-        return beats.confidence >= beat::CONFIDENT;
+        return (beats.confidence < beat::CONFIDENT).then_some(Doubt::UnsteadyTempo);
     };
 
     let confirmed = TAG_MULTIPLES.iter().any(|multiple| {
         let expected = tag * multiple;
         (beats.bpm - expected).abs() <= expected * TAG_TOLERANCE
     });
-    confirmed && beats.confidence >= CONFIRMED_MIN
+    if !confirmed {
+        return Some(Doubt::TagDisagrees);
+    }
+    (beats.confidence < CONFIRMED_MIN).then_some(Doubt::UnsteadyTempo)
 }
 
 #[cfg(test)]
@@ -297,6 +326,7 @@ mod tests {
         EndBeats {
             bpm,
             confidence,
+            downbeats: vec![0., 2.],
             ..EndBeats::fixture()
         }
     }
@@ -436,16 +466,25 @@ mod tests {
 
     #[test]
     fn a_tag_confirms_a_tempo_at_half_or_double_time() {
-        assert!(trusted(&beats(128.5, 0.25), Some(128.)));
-        assert!(trusted(&beats(64., 0.25), Some(128.)));
-        assert!(trusted(&beats(256., 0.25), Some(128.)));
-        assert!(!trusted(&beats(128., 0.1), Some(128.)), "too unsure");
+        assert_eq!(doubt(&beats(128.5, 0.25), Some(128.)), None);
+        assert_eq!(doubt(&beats(64., 0.25), Some(128.)), None);
+        assert_eq!(doubt(&beats(256., 0.25), Some(128.)), None);
+        assert_eq!(
+            doubt(&beats(128., 0.1), Some(128.)),
+            Some(Doubt::UnsteadyTempo)
+        );
     }
 
     #[test]
     fn a_contradicting_tag_rejects() {
-        assert!(!trusted(&beats(140., 0.9), Some(128.)));
-        assert!(!trusted(&beats(131., 0.9), Some(128.)));
+        assert_eq!(
+            doubt(&beats(140., 0.9), Some(128.)),
+            Some(Doubt::TagDisagrees)
+        );
+        assert_eq!(
+            doubt(&beats(131., 0.9), Some(128.)),
+            Some(Doubt::TagDisagrees)
+        );
     }
 
     #[test]
@@ -454,14 +493,28 @@ mod tests {
             downbeat_confidence: DOWNBEAT_MIN - 0.01,
             ..beats(128., 0.9)
         };
-        assert!(!trusted(&unsure, None));
-        assert!(!trusted(&unsure, Some(128.)));
+        assert_eq!(doubt(&unsure, None), Some(Doubt::UnsureBars));
+        assert_eq!(doubt(&unsure, Some(128.)), Some(Doubt::UnsureBars));
+    }
+
+    #[test]
+    fn another_meter_is_not_trusted_even_with_a_tag() {
+        let waltz = EndBeats {
+            downbeats: vec![],
+            loudness_db: vec![],
+            downbeat_confidence: 0.,
+            ..beats(128., 0.9)
+        };
+        assert_eq!(doubt(&waltz, Some(128.)), Some(Doubt::NotFourBeats));
     }
 
     #[test]
     fn no_tag_needs_a_steady_tempo() {
-        assert!(trusted(&beats(128., beat::CONFIDENT), None));
-        assert!(!trusted(&beats(128., beat::CONFIDENT - 0.01), None));
-        assert!(trusted(&beats(128., 0.9), Some(0.)));
+        assert_eq!(doubt(&beats(128., beat::CONFIDENT), None), None);
+        assert_eq!(
+            doubt(&beats(128., beat::CONFIDENT - 0.01), None),
+            Some(Doubt::UnsteadyTempo)
+        );
+        assert_eq!(doubt(&beats(128., 0.9), Some(0.)), None);
     }
 }

@@ -7,6 +7,12 @@
 - Mix length 32 bars, for techno and house with long intros and outros. It
   analyses twice as much of each track, so tracks are analysed once more.
 
+### Improved
+
+- Songs in 3/4 are told from 4/4 also with a snare or a kick on every beat,
+  and crossfade. The log says why a song is not mixed.
+- Every track is analysed once more, as stored analyses do not know this yet.
+
 ### Fixed
 
 - "Keys: Matching only" now also holds for mixes AudioMuse-AI plans: where

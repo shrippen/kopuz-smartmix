@@ -32,7 +32,7 @@ use kopuz_plugin_sdk::integration::{
     Integration, Settings, Song, TransitionAnswer, TransitionPlan,
 };
 
-use analysis::{Reach, beats_at, known, trusted};
+use analysis::{Reach, beats_at, doubt, known};
 use host::{End, Host, MuseAnswer, Wasm};
 use key::Key;
 use plan::Planned;
@@ -126,17 +126,13 @@ fn transition_with<H: Host>(
         let held = |found: &[Option<f32>]| found.get(index).copied().flatten();
         held(&tags).or_else(|| held(&measured))
     };
-    if !trusted(&tail, tag(0)) || !trusted(&head, tag(1)) {
+    for (song, beats, tag) in [(outgoing, &tail, tag(0)), (incoming, &head, tag(1))] {
+        let Some(doubt) = doubt(beats, tag) else {
+            continue;
+        };
         info!(
-            "smartmix: not sure of the beat: {} {:.1} BPM ({:.2}, tag {:?}), {} {:.1} BPM ({:.2}, tag {:?})",
-            outgoing.title,
-            tail.bpm,
-            tail.confidence,
-            tag(0),
-            incoming.title,
-            head.bpm,
-            head.confidence,
-            tag(1),
+            "smartmix: {}: {doubt} ({:.1} BPM at {:.2}, bars at {:.2}, tag {tag:?})",
+            song.title, beats.bpm, beats.confidence, beats.downbeat_confidence
         );
         return Ok(Local::Crossfade);
     }

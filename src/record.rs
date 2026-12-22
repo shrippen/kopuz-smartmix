@@ -12,7 +12,7 @@
 use crate::key::Key;
 
 /// Bump when the analysis changes, so old values are redone.
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const KIND_FAILED: u8 = 0;
 const KIND_BEATS: u8 = 1;
 const HEADER_LEN: usize = 2;
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn the_key_carries_the_version() {
-        assert_eq!(store_key("head", "t1"), "v1:head:t1");
+        assert_eq!(store_key("head", "t1"), "v2:head:t1");
     }
 
     #[test]

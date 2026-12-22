@@ -78,7 +78,7 @@ pub fn analyze(mono: &[f32], rate: u32, edge: Edge) -> Option<Beats> {
 
     let mut downbeats = Vec::new();
     let mut downbeat_confidence = 0.0;
-    if meter::is_four(&env.onset, &frames) {
+    if meter::is_four(&env, &frames, tempo.period as f64) {
         let start = bars::bar_start(&env, &frames, tempo.period as f64, edge);
         downbeat_confidence = start.confidence;
         downbeats = beats
