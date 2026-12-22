@@ -97,6 +97,12 @@ pub struct NamedKey {
     pub scale: String,
 }
 
+impl From<Option<TransitionPlan>> for MuseAnswer {
+    fn from(plan: Option<TransitionPlan>) -> MuseAnswer {
+        plan.map_or(MuseAnswer::Unavailable, MuseAnswer::Ready)
+    }
+}
+
 /// Messages never carry the address or the token.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -416,8 +422,13 @@ impl<N: Net> Muse<N> {
         let stage = match stage {
             Stage::Fades(running) => self.after_fades(&pair, running),
             Stage::Transition(running) => self.after_transition(running),
-            planned => planned,
+            planned => Ok(planned),
         };
+        // Whichever request failed, the pair has no plan.
+        let stage = stage.unwrap_or_else(|error| {
+            info!("smartmix: AudioMuse-AI has no plan for the next mix: {error}");
+            Stage::Planned(None)
+        });
 
         PairRequests {
             pair,
@@ -426,39 +437,27 @@ impl<N: Net> Muse<N> {
         }
     }
 
-    fn after_fades(&self, pair: &Pair, running: N::Job) -> Stage<N::Job> {
+    fn after_fades(&self, pair: &Pair, running: N::Job) -> Result<Stage<N::Job>, Error> {
         let answer = match self.net.collect(running) {
-            Err(running) => return Stage::Fades(running),
+            Err(running) => return Ok(Stage::Fades(running)),
             Ok(answer) => answer,
         };
 
-        let started = body_of(answer).and_then(|body| self.start_transition(pair, &body));
-        match started {
-            Ok(running) => Stage::Transition(running),
-            Err(error) => {
-                info!("smartmix: AudioMuse-AI has no plan for the next mix: {error}");
-                Stage::Planned(None)
-            }
-        }
+        let running = self.start_transition(pair, &body_of(answer)?)?;
+        Ok(Stage::Transition(running))
     }
 
-    fn after_transition(&self, running: N::Job) -> Stage<N::Job> {
+    fn after_transition(&self, running: N::Job) -> Result<Stage<N::Job>, Error> {
         let answer = match self.net.collect(running) {
-            Err(running) => return Stage::Transition(running),
+            Err(running) => return Ok(Stage::Transition(running)),
             Ok(answer) => answer,
         };
 
-        let plan = match body_of(answer) {
-            Err(Error::Status(BAD_REQUEST)) => Err(Error::NoRoom),
-            body => body.and_then(|body| parse_plan(&body)),
-        };
-        match plan {
-            Ok(plan) => Stage::Planned(Some(plan)),
-            Err(error) => {
-                info!("smartmix: AudioMuse-AI has no plan for the next mix: {error}");
-                Stage::Planned(None)
-            }
-        }
+        let body = body_of(answer).map_err(|error| match error {
+            Error::Status(BAD_REQUEST) => Error::NoRoom,
+            error => error,
+        })?;
+        Ok(Stage::Planned(Some(parse_plan(&body)?)))
     }
 
     /// Takes in the tempos and keys that have arrived; the requests still running.
@@ -497,7 +496,7 @@ impl<N: Net> Muse<N> {
     fn finish(&mut self, pair: Pair, plan: Option<TransitionPlan>) -> MuseAnswer {
         self.known.insert(pair, plan.clone());
 
-        plan.map_or(MuseAnswer::Unavailable, MuseAnswer::Ready)
+        plan.into()
     }
 
     /// Where the plan for `from` into `to` stands. Never waits: the first
@@ -505,9 +504,7 @@ impl<N: Net> Muse<N> {
     pub fn mix(&mut self, from: &str, to: &str) -> MuseAnswer {
         let pair = (from.to_string(), to.to_string());
         if let Some(plan) = self.known.get(&pair) {
-            return plan
-                .clone()
-                .map_or(MuseAnswer::Unavailable, MuseAnswer::Ready);
+            return plan.clone().into();
         }
 
         let mut requests = match self.requests.take() {

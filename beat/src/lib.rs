@@ -19,7 +19,6 @@ mod track;
 
 /// Excerpts shorter than this (seconds) give no reliable tempo.
 const MIN_SECONDS: f32 = 8.0;
-/// Beats per bar; downbeats are picked among this many phases.
 /// Fewer tracked beats than this give no tempo.
 const MIN_BEATS: usize = 4;
 use bars::BEATS_PER_BAR;

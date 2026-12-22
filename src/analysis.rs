@@ -24,13 +24,13 @@ const SILENCE_SECONDS: f32 = 5.;
 const SILENCE_WINDOW_SECONDS: f64 = 0.05;
 const SILENCE_DB: f32 = -50.;
 /// Confidence a tempo the track's tag confirms must reach.
-pub const CONFIRMED_MIN: f32 = 0.2;
+const CONFIRMED_MIN: f32 = 0.2;
 /// How far the analysed tempo may be from the tag, as a share.
 const TAG_TOLERANCE: f32 = 0.02;
 /// Tempos the tag may state at half or double time.
 const TAG_MULTIPLES: [f32; 3] = [0.5, 1., 2.];
 /// Below this the bar's first beat may be its second, which puts kick on snare.
-pub const DOWNBEAT_MIN: f32 = 0.08;
+const DOWNBEAT_MIN: f32 = 0.08;
 /// Each track has a head and a tail entry.
 const ENTRIES_PER_TRACK: u32 = 2;
 /// Loudness of a bar with no signal, so the log stays finite.

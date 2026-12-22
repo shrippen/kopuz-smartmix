@@ -19,6 +19,7 @@ use crate::envelope::Envelope;
 use crate::peaks::peak_near;
 use crate::quality::mean;
 
+/// Downbeats are picked among this many phases.
 pub(crate) const BEATS_PER_BAR: usize = 4;
 /// Accent lookup window around a beat, as a share of the period.
 const ACCENT_SHARE: f64 = 0.1;

@@ -25,16 +25,16 @@ use crate::record::EndBeats;
 use crate::style::{HighSwap, MidDip, Style};
 
 /// Bars before the mix that ease A's speed from 1 to the first bar's.
-pub const RAMP_BARS: usize = 2;
+const RAMP_BARS: usize = 2;
 /// A's speed stays within this of 1.
-pub const MAX_TEMPO_SHIFT: f64 = 0.06;
+const MAX_TEMPO_SHIFT: f64 = 0.06;
 /// A's speed changes by at most this from one bar to the next.
-pub const MAX_BAR_STEP: f64 = 0.02;
+const MAX_BAR_STEP: f64 = 0.02;
 /// Seconds between curve samples.
-pub const STEP: f64 = 0.05;
-pub const BASS_CUT_DB: f32 = -24.;
+const STEP: f64 = 0.05;
+const BASS_CUT_DB: f32 = -24.;
 /// Where A's highs end up once B's have taken over.
-pub const HIGH_CUT_DB: f32 = -12.;
+const HIGH_CUT_DB: f32 = -12.;
 /// A's high-pass corner before the sweep, below anything audible.
 const SWEEP_FLOOR_HZ: f32 = 20.;
 
