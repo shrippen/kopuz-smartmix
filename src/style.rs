@@ -272,6 +272,17 @@ mod tests {
     }
 
     #[test]
+    fn the_manifest_and_the_crate_share_a_version() {
+        // A release takes its tag from the manifest.
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+        assert_eq!(
+            manifest["version"].as_str(),
+            Some(env!("CARGO_PKG_VERSION")),
+            "raise both kopuz-plugin.toml and Cargo.toml"
+        );
+    }
+
+    #[test]
     fn the_manifest_defaults_are_the_style_defaults() {
         let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
         let keys = [
