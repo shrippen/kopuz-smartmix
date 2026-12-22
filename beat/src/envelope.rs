@@ -1,5 +1,7 @@
 //! Onset envelope: how sharply the energy rises, per frame, in two bands.
 
+use crate::quality::mean;
+
 /// Target rate after decimation; plenty for kicks and hats.
 const TARGET_RATE: f32 = 11_025.0;
 /// Envelope frames per second (approximate; the hop is a whole sample count).
@@ -104,7 +106,7 @@ fn flux(x: &[f32], hop: usize) -> Vec<f32> {
         .chunks_exact(hop)
         .map(|c| c.iter().map(|s| s * s).sum::<f32>() / hop as f32)
         .collect();
-    let mean = energy.iter().sum::<f32>() / energy.len().max(1) as f32;
+    let mean = mean(&energy);
     if mean <= 0.0 {
         return Vec::new();
     }
@@ -119,7 +121,7 @@ fn flux(x: &[f32], hop: usize) -> Vec<f32> {
 }
 
 fn unit_mean(mut x: Vec<f32>) -> Vec<f32> {
-    let mean = x.iter().sum::<f32>() / x.len().max(1) as f32;
+    let mean = mean(&x);
     if mean <= 0.0 {
         return Vec::new();
     }

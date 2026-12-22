@@ -17,6 +17,7 @@ use crate::Edge;
 use crate::chroma::{PITCH_CLASSES, chroma};
 use crate::envelope::Envelope;
 use crate::peaks::peak_near;
+use crate::quality::mean;
 
 pub(crate) const BEATS_PER_BAR: usize = 4;
 /// Accent lookup window around a beat, as a share of the period.
@@ -77,7 +78,7 @@ fn phase_mean(accents: &[f32], range: std::ops::Range<usize>, phase: usize) -> f
         .filter(|k| k % BEATS_PER_BAR == phase)
         .map(|k| accents[k])
         .collect();
-    picked.iter().sum::<f32>() / picked.len().max(1) as f32
+    mean(&picked)
 }
 
 fn cosine(a: &[f32; PITCH_CLASSES], b: &[f32; PITCH_CLASSES]) -> f32 {

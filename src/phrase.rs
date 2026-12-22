@@ -95,15 +95,16 @@ fn intro_bars(b: &EndBeats, entry: usize) -> Option<usize> {
     LENGTHS.into_iter().rev().find(|&bars| bars <= end - entry)
 }
 
+/// How far A's last bars lie below its loudest.
+fn end_drop(a: &EndBeats) -> Option<f32> {
+    let top = peak(&a.loudness_db)?;
+    let last = a.loudness_db.last_chunk::<SIDE_BARS>()?;
+    Some(top - mean(last))
+}
+
 /// Whether A's last bars are quieter than its loudest: an outro or fade.
 fn fades(a: &EndBeats) -> bool {
-    let (Some(top), Some(last)) = (
-        peak(&a.loudness_db),
-        a.loudness_db.last_chunk::<SIDE_BARS>(),
-    ) else {
-        return false;
-    };
-    mean(last) < top - SECTION_DB
+    end_drop(a).is_some_and(|db| db > SECTION_DB)
 }
 
 /// How far B's bars from `entry` on start below its loudest.
@@ -115,13 +116,7 @@ fn headroom(b: &EndBeats, entry: usize) -> Option<f32> {
 
 /// Whether A plays at about its loudest to the end.
 fn ends_full(a: &EndBeats) -> bool {
-    let (Some(top), Some(last)) = (
-        peak(&a.loudness_db),
-        a.loudness_db.last_chunk::<SIDE_BARS>(),
-    ) else {
-        return false;
-    };
-    mean(last) >= top - FULL_DB
+    end_drop(a).is_some_and(|db| db <= FULL_DB)
 }
 
 /// The length the two tracks call for.

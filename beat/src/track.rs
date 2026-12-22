@@ -2,6 +2,7 @@
 //! beats follow the onsets while staying near the target period.
 
 use crate::peaks;
+use crate::quality::mean;
 
 /// Weight of the interval penalty against onset strength (Ellis used 680; the
 /// librosa default of 100 wanders ±15 % on live tracks). High keeps beats near
@@ -41,7 +42,7 @@ pub(crate) fn track(env: &[f32], period: f64) -> Vec<f64> {
 /// Onset strength in units of its standard deviation, so `TIGHTNESS` does not
 /// depend on the loudness of the track.
 fn normalize(x: &[f32]) -> Vec<f32> {
-    let mean = x.iter().sum::<f32>() / x.len().max(1) as f32;
+    let mean = mean(x);
     let var = x.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / x.len().max(1) as f32;
     let std = var.sqrt().max(f32::EPSILON);
     x.iter().map(|v| v / std).collect()
@@ -91,7 +92,7 @@ fn last_peak(score: &[f32]) -> Option<usize> {
 /// beats that have one: the path itself moves in whole frames, which would
 /// drift by a fraction of a frame per beat.
 fn refine(env: &[f32], frames: &[usize]) -> Vec<f64> {
-    let mean = env.iter().sum::<f32>() / env.len().max(1) as f32;
+    let mean = mean(env);
     let mut at: Vec<f64> = frames.iter().map(|&f| f as f64).collect();
     let mut anchored = vec![false; at.len()];
 

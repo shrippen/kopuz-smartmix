@@ -1,4 +1,4 @@
-//! Peak lookups on the onset envelope.
+//! Peak lookups on a curve: the onset envelope or its autocorrelation.
 
 /// Strongest envelope value within `half` frames of `at`, with its position.
 pub(crate) fn peak_near(env: &[f32], at: f64, half: f64) -> Option<(f64, f32)> {
@@ -13,8 +13,8 @@ pub(crate) fn peak_near(env: &[f32], at: f64, half: f64) -> Option<(f64, f32)> {
 }
 
 /// Sub-frame position of the peak at frame `i` (1 <= i < len - 1).
-fn interpolate(env: &[f32], i: usize) -> f64 {
-    let (a, b, c) = (env[i - 1], env[i], env[i + 1]);
+pub(crate) fn interpolate(values: &[f32], i: usize) -> f64 {
+    let (a, b, c) = (values[i - 1], values[i], values[i + 1]);
     let denom = a - 2.0 * b + c;
     if denom >= 0.0 {
         return i as f64;

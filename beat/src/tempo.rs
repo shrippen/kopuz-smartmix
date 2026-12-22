@@ -1,6 +1,7 @@
 //! Tempo from the autocorrelation of the onset envelope.
 
-use crate::peaks::smooth;
+use crate::peaks::{interpolate, smooth};
+use crate::quality::mean;
 
 const MIN_BPM: f32 = 70.0;
 const MAX_BPM: f32 = 180.0;
@@ -42,7 +43,7 @@ pub(crate) fn estimate(env: &[f32], rate: f32) -> Option<Tempo> {
         return None;
     }
 
-    let mean = env.iter().sum::<f32>() / env.len() as f32;
+    let mean = mean(env);
     let x = widen(&env.iter().map(|v| v - mean).collect::<Vec<_>>());
     let zero: f32 = x.iter().map(|v| v * v).sum();
     if zero <= 0.0 {
@@ -71,7 +72,7 @@ pub(crate) fn estimate(env: &[f32], rate: f32) -> Option<Tempo> {
     }
 
     Some(Tempo {
-        period: refine(&acf, parabolic(&acf, best)),
+        period: refine(&acf, interpolate(&acf, best) as f32),
         confidence,
     })
 }
@@ -142,14 +143,4 @@ fn refine(acf: &[f32], period: f32) -> f32 {
         .map(|s| period * (1.0 + s as f32 * REFINE_STEP))
         .max_by(|&a, &b| total(a).total_cmp(&total(b)))
         .unwrap_or(period)
-}
-
-/// Sub-frame peak position from the neighbours of `lag`.
-fn parabolic(acf: &[f32], lag: usize) -> f32 {
-    let (a, b, c) = (acf[lag - 1], acf[lag], acf[lag + 1]);
-    let denom = a - 2.0 * b + c;
-    if denom >= 0.0 {
-        return lag as f32;
-    }
-    lag as f32 + 0.5 * (a - c) / denom
 }

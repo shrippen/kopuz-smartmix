@@ -39,21 +39,26 @@ const ENTRIES_PER_TRACK: u32 = 2;
 /// Loudness of a bar with no signal, so the log stays finite.
 const QUIET_DB: f32 = -120.;
 
+/// RMS in dBFS, `QUIET_DB` for no signal.
+fn level_db(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return QUIET_DB;
+    }
+    let mean_square = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
+    (10. * mean_square.log10()).max(QUIET_DB)
+}
+
 /// The span of samples between the first and last 50 ms window above -50 dBFS.
 fn music_span(samples: &[f32], rate: u32) -> Option<Range<usize>> {
     let window = ((rate as f64 * SILENCE_WINDOW_SECONDS) as usize).max(1);
-    let floor = 10f32.powf(SILENCE_DB / 20.);
-    let loud = |chunk: &[f32]| {
-        let mean_square = chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32;
-        mean_square.sqrt() >= floor
-    };
+    let loud = |chunk: &[f32]| level_db(chunk) >= SILENCE_DB;
 
     let first = samples.chunks(window).position(loud)?;
     let last = samples.chunks(window).rposition(loud)?;
     Some(first * window..((last + 1) * window).min(samples.len()))
 }
 
-/// RMS in dBFS of each bar of `clip` between consecutive `downbeats`
+/// Loudness of each bar of `clip` between consecutive `downbeats`
 /// (seconds into the track).
 fn bar_loudness(clip: &Clip, downbeats: &[f64]) -> Vec<f32> {
     let index = |time: f64| {
@@ -62,14 +67,7 @@ fn bar_loudness(clip: &Clip, downbeats: &[f64]) -> Vec<f32> {
     };
     downbeats
         .windows(2)
-        .map(|bar| {
-            let samples = &clip.samples[index(bar[0])..index(bar[1])];
-            if samples.is_empty() {
-                return QUIET_DB;
-            }
-            let mean_square = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
-            (10. * mean_square.log10()).max(QUIET_DB)
-        })
+        .map(|bar| level_db(&clip.samples[index(bar[0])..index(bar[1])]))
         .collect()
 }
 
