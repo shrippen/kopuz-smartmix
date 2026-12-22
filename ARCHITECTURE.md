@@ -76,7 +76,7 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 |---|---|
 | A new setting | `kopuz-plugin.toml` (field), `src/style.rs` (typed value, default), the block that reads it, the settings table in `README.md` |
 | How the mix sounds (fades, bass swap, filter, mids) | `src/plan.rs` |
-| Where the mix starts or how long it lasts | `src/phrase.rs` |
+| Where the mix starts or how long it lasts | `src/phrase.rs`; the lengths to pick from in `src/style.rs`, which also set how many bars `src/analysis.rs` keeps |
 | Which tracks are mixed at all (trust, key rule, AudioMuse-AI or local) | `src/lib.rs`; the trust thresholds in `src/analysis.rs`, and `beat::CONFIDENT` for a track without a tempo tag |
 | Better tempo, beat or downbeat detection | `beat/` only |
 | Key detection or which keys go together | `src/key.rs` |

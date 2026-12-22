@@ -16,13 +16,14 @@ use kopuz_plugin_sdk::warn;
 use crate::host::{Clip, End, Host};
 use crate::key;
 use crate::record::{Cached, EndBeats, decode, encode, store_key};
+use crate::style::{LONG, LOOKBACK_BARS};
 
 const EXCERPT_SECONDS: f32 = 60.;
 /// How much of the excerpt next to the music's edge is analysed.
 const ANALYSIS_SECONDS: f64 = 55.;
-/// Downbeats kept next to the edge: a 16-bar mix, its ramp, and room to
+/// Downbeats kept next to the edge: the longest mix, and room before it to
 /// find a phrase.
-const KEEP_DOWNBEATS: usize = 32;
+const KEEP_DOWNBEATS: usize = LONG + LOOKBACK_BARS;
 const SILENCE_WINDOW_SECONDS: f64 = 0.05;
 const SILENCE_DB: f32 = -50.;
 /// Confidence a tempo the track's tag confirms must reach.

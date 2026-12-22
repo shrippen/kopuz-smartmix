@@ -11,7 +11,7 @@
 //! fades out or builds up gets a long mix, two that stay loud a short one.
 
 use crate::record::EndBeats;
-use crate::style::{Bars, Phrases, Style};
+use crate::style::{Bars, LENGTHS, LONG, LOOKBACK_BARS, MEDIUM, Phrases, SHORT, Style};
 
 /// Bars averaged on each side of a possible section start.
 const SIDE_BARS: usize = 4;
@@ -19,13 +19,6 @@ const SIDE_BARS: usize = 4;
 const SECTION_DB: f32 = 4.;
 /// How close to its loudest a track's edge must stay to count as full.
 const FULL_DB: f32 = 1.5;
-/// How far before A's last bars the mix may start, to meet its outro.
-const LOOKBACK_BARS: usize = 16;
-/// Mix lengths, shortest first.
-const SHORT: usize = 4;
-const MEDIUM: usize = 8;
-const LONG: usize = 16;
-const LENGTHS: [usize; 3] = [SHORT, MEDIUM, LONG];
 /// Bars in a phrase; sections start on phrase lines.
 const PHRASE_BARS: usize = 8;
 /// How far off a phrase line a section start may be and still snap onto it.

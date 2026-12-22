@@ -10,8 +10,14 @@ const STRONG_SWEEP_HZ: f32 = 800.;
 const DEFAULT_MID_DIP_DB: f32 = -6.;
 /// Mid cuts the settings offer, so a typo cannot ask for -60 dB.
 const MID_DIPS_DB: [f32; 4] = [0., -3., -6., -9.];
-/// Mix lengths a person may fix, in bars.
-pub const FIXED_BARS: [usize; 3] = [4, 8, 16];
+/// Mix lengths in bars. Auto picks one of them, a person may fix one.
+pub const SHORT: usize = 4;
+pub const MEDIUM: usize = 8;
+pub const LONG: usize = 16;
+/// All of them, shortest first.
+pub const LENGTHS: [usize; 3] = [SHORT, MEDIUM, LONG];
+/// How far before A's last bars the mix may start, to meet its outro.
+pub const LOOKBACK_BARS: usize = 16;
 
 /// Who plans the mix. The host hands the phone default (no local
 /// analysis) to a new setup on a phone.
@@ -151,7 +157,7 @@ impl Style {
             },
             bars: get("bars")
                 .and_then(|value| value.parse().ok())
-                .filter(|bars| FIXED_BARS.contains(bars))
+                .filter(|bars| LENGTHS.contains(bars))
                 .map_or(base.bars, Bars::Fixed),
             key_rule: match get("key") {
                 Some("match") => KeyRule::Match,
@@ -323,7 +329,7 @@ mod tests {
     fn the_manifest_choices_are_the_style_choices() {
         let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
         let dips: Vec<String> = MID_DIPS_DB.iter().map(f32::to_string).collect();
-        let bars: Vec<String> = FIXED_BARS.iter().map(usize::to_string).collect();
+        let bars: Vec<String> = LENGTHS.iter().map(usize::to_string).collect();
 
         assert_eq!(options(&manifest, "mid-dip"), dips);
         assert_eq!(options(&manifest, "bars")[0], "auto");
