@@ -9,8 +9,14 @@ handed over, the outgoing track filtered out.
 - Otherwise the plugin analyses the tracks on this device: tempo, beats,
   downbeats, phrases and key. That downloads whole tracks and costs battery,
   so on a phone it starts with AudioMuse-AI only.
-- Tracks without a steady beat (classical, jazz, choirs) and the tracks of
-  one album keep kopuz's own crossfade.
+- Tracks without a steady beat (classical, jazz, choirs) keep kopuz's own
+  crossfade.
+- An album played in order is never mixed: where a track is followed by the
+  next number of the same disc, kopuz plays on without a fade and does not ask
+  the plugin ([`continues_album`][album]). Shuffled tracks of one album are
+  mixed like any others.
+
+[album]: https://github.com/Kopuz-org/kopuz/blob/8ba8b411390a86fb84c1de77ad6a3d69ca0240fc/daemon/core/src/session/smart_fade.rs#L19-L33
 
 ## Install
 
