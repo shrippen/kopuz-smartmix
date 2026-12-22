@@ -219,8 +219,8 @@ version = "0.1.0"
 
 [[package]]
 name = "kopuz-plugin-sdk"
-version = "1.0.1"
-source = "git+https://github.com/Kopuz-org/kopuz?rev=68c691eef11c607da3e51780ab013889ded38be0#68c691eef11c607da3e51780ab013889ded38be0"
+version = "1.3.0"
+source = "git+https://github.com/Kopuz-org/kopuz?rev=8ba8b411390a86fb84c1de77ad6a3d69ca0240fc#8ba8b411390a86fb84c1de77ad6a3d69ca0240fc"
 dependencies = [
  "base64",
  "serde",

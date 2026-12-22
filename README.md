@@ -27,9 +27,8 @@ handed over, the outgoing track filtered out.
 In kopuz, open **Settings → Plugins**, find **Smart mix** and install it.
 Then turn it on under **Settings → Connectivity**.
 
-It needs kopuz with plugin API 0.2 and the transition hooks it uses
-(`audio`, `storage`, background `http`, `transition-answer`). Until those are in a
-kopuz release, it is not listed.
+It needs kopuz 1.1.0 or newer, the first release with the plugin interfaces it
+uses (`audio`, `storage`, background `http`, `transition-answer`).
 
 ## Settings
 

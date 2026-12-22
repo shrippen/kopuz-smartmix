@@ -25,6 +25,11 @@
 - Songs around 70 BPM could crash the plugin while it analysed them, each
   time anew.
 
+### Note
+
+- Builds against kopuz's master of 2026-12-22. It loads in the same kopuz
+  versions as 0.1.1, that is 1.1.0 and newer.
+
 ## 0.1.1 — 2026-11-29
 
 Builds against kopuz's master now that the plugin APIs it uses are
