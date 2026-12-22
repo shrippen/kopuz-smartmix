@@ -38,7 +38,7 @@ kopuz release, it is not listed.
 | Filter sweep | Thin out the playing track as the next comes in |
 | Mid cut, Mid cut on | Lower one track's mids so voices do not clash |
 | Hand over the highs | Fade the playing track's cymbals after the bass swap |
-| Keys | Mix any keys, or only matching ones |
+| Keys | Mix any keys, or only matching ones; clashing ones crossfade, whoever planned the mix |
 | Remembered tracks | How many analyses are kept |
 
 ## Permissions

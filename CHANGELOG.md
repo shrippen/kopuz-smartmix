@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- "Keys: Matching only" now also holds for mixes AudioMuse-AI plans: where
+  the keys it measured clash, the tracks crossfade. A song whose key it does
+  not know is mixed.
+
 ## 0.1.1 — 2026-11-29
 
 Builds against kopuz's master now that the plugin APIs it uses are

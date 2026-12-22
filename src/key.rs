@@ -62,6 +62,39 @@ impl Key {
         }
     }
 
+    /// The key named like `F#` or `Gb` and `major` or `minor`, `None` for any
+    /// other word.
+    pub fn named(tonic: &str, scale: &str) -> Option<Key> {
+        let mode = match scale.trim().to_lowercase().as_str() {
+            "major" => Mode::Major,
+            "minor" => Mode::Minor,
+            _ => return None,
+        };
+
+        let mut letters = tonic.trim().chars();
+        let natural = match letters.next()?.to_ascii_uppercase() {
+            'C' => 0,
+            'D' => 2,
+            'E' => 4,
+            'F' => 5,
+            'G' => 7,
+            'A' => 9,
+            'B' => 11,
+            _ => return None,
+        };
+        let accidental = match letters.as_str() {
+            "" => 0,
+            "#" | "♯" => 1,
+            "b" | "♭" => -1,
+            _ => return None,
+        };
+        let key = Key {
+            tonic: natural,
+            mode,
+        };
+        Some(key.shifted(accidental))
+    }
+
     /// The key `semitones` up (or down), as a turntable's pitch moves it.
     pub fn shifted(self, semitones: i32) -> Key {
         let classes = PITCH_CLASSES as i32;
@@ -259,6 +292,21 @@ mod tests {
         };
         assert_eq!((e_major.camelot(), b_major.camelot()), (12, 1));
         assert!(e_major.mixes_with(b_major));
+    }
+
+    #[test]
+    fn a_named_key_is_read_with_sharps_and_flats() {
+        let tonic = |name: &str| Key::named(name, "minor").map(|key| key.tonic);
+        assert_eq!(tonic("C"), Some(0));
+        assert_eq!((tonic("F#"), tonic("Gb")), (Some(6), Some(6)));
+        assert_eq!((tonic("Cb"), tonic("B#")), (Some(11), Some(0)));
+        assert_eq!((tonic("H"), tonic("F##"), tonic("")), (None, None, None));
+
+        assert_eq!(
+            Key::named("a", "Major").map(|key| key.mode),
+            Some(Mode::Major)
+        );
+        assert_eq!(Key::named("A", "dorian"), None);
     }
 
     #[test]

@@ -34,6 +34,8 @@ const UNAVAILABLE: u16 = 503;
 const KEPT_PAIRS: usize = 16;
 /// Tempos kept, oldest out first.
 const KEPT_TEMPOS: usize = 256;
+/// Keys kept, oldest out first.
+const KEPT_KEYS: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -88,6 +90,13 @@ pub enum MuseAnswer {
     Unavailable,
 }
 
+/// A song's key as AudioMuse-AI names it, e.g. `F#` and `minor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedKey {
+    pub tonic: String,
+    pub scale: String,
+}
+
 /// Messages never carry the address or the token.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -131,6 +140,8 @@ type Pair = (String, String);
 #[derive(Deserialize)]
 struct RawScore {
     tempo: Option<f32>,
+    key: Option<String>,
+    scale: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -297,6 +308,7 @@ pub struct Muse<N: Net> {
     requests: Option<PairRequests<N::Job>>,
     known: Bounded<Pair, Option<TransitionPlan>>,
     tempos: Bounded<String, f32>,
+    keys: Bounded<String, NamedKey>,
 }
 
 impl<N: Net> Muse<N> {
@@ -313,6 +325,7 @@ impl<N: Net> Muse<N> {
             requests: None,
             known: Bounded::new(KEPT_PAIRS),
             tempos: Bounded::new(KEPT_TEMPOS),
+            keys: Bounded::new(KEPT_KEYS),
         })
     }
 
@@ -448,7 +461,7 @@ impl<N: Net> Muse<N> {
         }
     }
 
-    /// Takes in the tempos that have arrived; the requests still running.
+    /// Takes in the tempos and keys that have arrived; the requests still running.
     fn collect_scores(&mut self, scores: Vec<(String, N::Job)>) -> Vec<(String, N::Job)> {
         let mut running = Vec::new();
         for (id, job) in scores {
@@ -460,12 +473,17 @@ impl<N: Net> Muse<N> {
                 Ok(answer) => answer,
             };
 
-            let tempo = body_of(answer)
+            let Some(score) = body_of(answer)
                 .ok()
                 .and_then(|body| read::<RawScore>(&body).ok())
-                .and_then(|score| score.tempo)
-                .filter(|tempo| *tempo > 0.);
-            if let Some(tempo) = tempo {
+            else {
+                continue;
+            };
+
+            if let Some((tonic, scale)) = score.key.zip(score.scale) {
+                self.keys.insert(id.clone(), NamedKey { tonic, scale });
+            }
+            if let Some(tempo) = score.tempo.filter(|tempo| *tempo > 0.) {
                 self.remember_tempo(id, tempo);
             }
         }
@@ -519,6 +537,11 @@ impl<N: Net> Muse<N> {
             .iter()
             .map(|track| self.tempos.get(track).copied())
             .collect()
+    }
+
+    /// The key AudioMuse-AI measured, where it has one.
+    pub fn key(&self, track: &str) -> Option<NamedKey> {
+        self.keys.get(&track.to_string()).cloned()
     }
 }
 

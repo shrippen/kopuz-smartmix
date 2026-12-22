@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use kopuz_plugin_sdk::http::{Client, Error as HttpError, Pending};
 use kopuz_plugin_sdk::info;
 
-pub use crate::audiomuse::MuseAnswer;
 use crate::audiomuse::{Failure, Method, Muse, Net, Reply, Request};
+pub use crate::audiomuse::{MuseAnswer, NamedKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
@@ -48,6 +48,11 @@ pub trait Host {
     /// The tempos AudioMuse-AI measured, where it has them.
     fn audiomuse_tempos(&self, tracks: &[String]) -> Vec<Option<f32>> {
         vec![None; tracks.len()]
+    }
+
+    /// The key AudioMuse-AI measured, where it has one.
+    fn audiomuse_key(&self, _track: &str) -> Option<NamedKey> {
+        None
     }
 }
 
@@ -218,5 +223,9 @@ impl Host for Wasm {
             return vec![None; tracks.len()];
         };
         muse.borrow().tempos(tracks)
+    }
+
+    fn audiomuse_key(&self, track: &str) -> Option<NamedKey> {
+        self.muse.as_ref()?.borrow().key(track)
     }
 }

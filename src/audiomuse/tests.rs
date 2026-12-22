@@ -308,6 +308,33 @@ fn a_failed_request_is_unavailable_and_is_remembered() {
 }
 
 #[test]
+fn keys_come_with_the_tempos_and_half_a_key_is_none() {
+    let fake = Fake::default();
+    let mut both = muse(&fake);
+    at_transition(&fake, &mut both);
+    assert_eq!(both.key("a"), None, "no score answered");
+
+    fake.route(SCORE, 200, r#"{"tempo":null,"key":"F#","scale":"minor"}"#);
+    let mut known = muse(&fake);
+    assert_eq!(known.mix("a", "b"), MuseAnswer::Pending);
+    fake.ready(SCORE);
+    assert_eq!(known.mix("a", "b"), MuseAnswer::Pending);
+    let expected = NamedKey {
+        tonic: "F#".into(),
+        scale: "minor".into(),
+    };
+    assert_eq!(known.key("a"), Some(expected.clone()));
+    assert_eq!(known.key("b"), Some(expected));
+
+    fake.route(SCORE, 200, r#"{"tempo":120.0,"key":"F#"}"#);
+    let mut half = muse(&fake);
+    assert_eq!(half.mix("a", "b"), MuseAnswer::Pending);
+    fake.ready(SCORE);
+    assert_eq!(half.mix("a", "b"), MuseAnswer::Pending);
+    assert_eq!(half.key("a"), None);
+}
+
+#[test]
 fn a_plan_waits_for_the_tempos_still_running() {
     let fake = Fake::default();
     let mut muse = muse(&fake);
