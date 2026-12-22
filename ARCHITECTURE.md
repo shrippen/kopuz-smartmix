@@ -25,6 +25,7 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 | `src/phrase.rs` | Where in the outro the mix starts and how many bars it lasts, from each bar's loudness. |
 | `src/grid.rs` | Straightens a bar grid that keeps one tempo, so small timing scatter is not played as speed changes. |
 | `beat/` | Its own crate: tempo, beats, downbeats and pitch classes of a mono sound excerpt. Pure signal processing. |
+| `examples/measure/` | Stands where `lib.rs` stands: runs `analysis.rs` on audio files and prints what it finds and whether it would mix. Not part of the plugin. |
 | `scripts/`, `tools/` | Release helpers and the structure check. Not part of the plugin. |
 
 ## Layers

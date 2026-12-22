@@ -74,6 +74,28 @@ it in `.cargo/config.toml` (not committed):
 kopuz-plugin-sdk = { path = "../kopuz/daemon/plugins/sdk" }
 ```
 
+## Measure your own music
+
+See what the plugin hears in your files, and whether it would mix them:
+
+```sh
+# a folder, searched with its subfolders
+cargo run --release --example measure -- ~/Music/Album
+# a list: .m3u or .txt, one path per line, relative to the list, # for comments
+cargo run --release --example measure -- set.m3u
+```
+
+Each track gets a row for its start and one for its end:
+
+| Column | Meaning |
+|---|---|
+| BPM, Tag BPM | Tempo heard; tempo in the file's tag |
+| Tempo conf, Bar conf | 0 to 1: how sure the tempo and the bar's first beat are |
+| Downbeat | First one at the start, last one at the end (m:ss.ss) |
+| Result | `mixed`, or why not. Says nothing about the pair: tempo limits and keys can still crossfade |
+
+Opus files are not decoded.
+
 ## License
 
 EUPL-1.2, like kopuz.
