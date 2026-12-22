@@ -53,14 +53,14 @@ options = [
     { value = "16", label = "16 bars" },
     { value = "32", label = "32 bars" },
 ]
-help = "Auto lasts as long as the next track's intro, up to 16 bars. 32 bars suits music with long intros and outros and analyses twice as much of each track."
+help = "In mixes planned on this device, Auto lasts as long as the next track's intro, up to 16 bars."
 
 [[integration.field]]
 key = "phrases"
 label = "Start at the outro"
 kind = "toggle"
 default = "true"
-help = "Begin the mix where the outro starts, so it ends with the next track's intro."
+help = "Begin mixes planned on this device where the outro starts, so they end with the next track's intro."
 
 [[integration.field]]
 key = "sweep"
@@ -72,7 +72,7 @@ options = [
     { value = "light", label = "Light" },
     { value = "strong", label = "Strong" },
 ]
-help = "Thins out the playing track as the next one comes in."
+help = "In mixes planned on this device, thins out the playing track as the next one comes in."
 
 [[integration.field]]
 key = "mid-dip"
@@ -85,7 +85,7 @@ options = [
     { value = "-6", label = "-6 dB" },
     { value = "-9", label = "-9 dB" },
 ]
-help = "Lowers the mids during the mix, so two voices do not clash."
+help = "Lowers the mids in mixes planned on this device, so two voices do not clash."
 
 [[integration.field]]
 key = "mid-dip-on"
@@ -96,14 +96,14 @@ options = [
     { value = "next", label = "Next track" },
     { value = "playing", label = "Playing track" },
 ]
-help = "Which track makes room."
+help = "Which track makes room in mixes planned on this device."
 
 [[integration.field]]
 key = "high-swap"
 label = "Hand over the highs"
 kind = "toggle"
 default = "true"
-help = "Fades out the playing track's cymbals once the bass has switched over."
+help = "In mixes planned on this device, fades out the playing track's cymbals once the bass has switched over."
 
 [[integration.field]]
 key = "key"
@@ -114,7 +114,7 @@ options = [
     { value = "ignore", label = "Any" },
     { value = "match", label = "Matching only" },
 ]
-help = "Matching only crossfades tracks whose keys clash instead of mixing them."
+help = "Matching only crossfades tracks whose keys clash instead of mixing them, whoever plans the mix."
 
 [[integration.field]]
 key = "max-analyses"

@@ -42,8 +42,13 @@ kopuz release, it is not listed.
 | Filter sweep | Thin out the playing track as the next comes in |
 | Mid cut, Mid cut on | Lower one track's mids so voices do not clash |
 | Hand over the highs | Fade the playing track's cymbals after the bass swap |
-| Keys | Mix any keys, or only matching ones; clashing ones crossfade, whoever planned the mix |
+| Keys | Mix any keys, or only matching ones; clashing ones crossfade |
 | Remembered tracks | How many analyses are kept |
+
+AudioMuse-AI plans its mixes by its own rules and is not told these settings.
+Of those that shape a mix, only **Keys** holds for its plans; Mix length, Start
+at the outro, Filter sweep, Mid cut, Mid cut on and Hand over the highs apply
+to mixes planned on this device.
 
 ## Permissions
 

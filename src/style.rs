@@ -272,6 +272,27 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_audiomuse_ignores_say_so() {
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+        let says_so = |key: &str| {
+            let help = field(&manifest, key)["help"].as_str().expect("help");
+            help.contains("mixes planned on this device")
+        };
+
+        for key in [
+            "bars",
+            "phrases",
+            "sweep",
+            "mid-dip",
+            "mid-dip-on",
+            "high-swap",
+        ] {
+            assert!(says_so(key), "{key}");
+        }
+        assert!(!says_so("key"), "the key rule holds for every plan");
+    }
+
+    #[test]
     fn the_manifest_and_the_crate_share_a_version() {
         // A release takes its tag from the manifest.
         let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");

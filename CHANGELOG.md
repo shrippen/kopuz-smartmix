@@ -12,6 +12,7 @@
 - Songs in 3/4 are told from 4/4 also with a snare or a kick on every beat,
   and crossfade. The log says why a song is not mixed.
 - Every track is analysed once more, as stored analyses do not know this yet.
+- The settings say which of them only shape mixes planned on this device.
 
 ### Fixed
 
