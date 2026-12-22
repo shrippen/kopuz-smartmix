@@ -9,6 +9,10 @@
 //!                          where A's outro starts for as long as B's intro
 //!                          lasts, the bands handed over halfway
 //!   neither             ─▶ kopuz's own crossfade
+//!
+//! local plan, both tracks new
+//!   1st call  A's end analysed and stored    ─▶ ask again in NEXT_END_MS
+//!   2nd call  B's start analysed and stored  ─▶ the plan
 //! ```
 //! The setting `source` keeps it to AudioMuse-AI (a phone's default, to
 //! spare the battery) or to this device.
@@ -28,7 +32,7 @@ use kopuz_plugin_sdk::integration::{
     Integration, Settings, Song, TransitionAnswer, TransitionPlan,
 };
 
-use analysis::{beats_at, trusted};
+use analysis::{beats_at, known, trusted};
 use host::{End, Host, MuseAnswer, Wasm};
 use key::Key;
 use plan::Planned;
@@ -38,6 +42,10 @@ use style::{KeyRule, Style};
 const SEMITONES: f64 = 12.;
 /// How long until kopuz asks again while AudioMuse-AI is still analysing.
 const AGAIN_MS: u32 = 5_000;
+/// How long until kopuz asks again when the next track's start is still to
+/// be analysed. kopuz stops a call after 7 s, and one track end means
+/// decoding a whole file: on a slow device two may not fit.
+const NEXT_END_MS: u32 = 100;
 
 pub struct SmartMix {
     style: Style,
@@ -73,25 +81,41 @@ fn served_keys_clash<H: Host>(
     keys_clash(key(outgoing), key(incoming), speed.into())
 }
 
-/// The plan for `outgoing` into `incoming`, `None` when they do not
-/// mix or one's grid is not to be trusted.
+/// What came of planning on this device.
+// One value per call; a box would only add a step for the reader.
+#[allow(clippy::large_enum_variant)]
+enum Local {
+    Plan(TransitionPlan),
+    /// The two do not mix, or one's grid is not to be trusted.
+    Crossfade,
+    /// One track end is analysed and stored, the other is left to a call of its own.
+    Unfinished,
+}
+
+/// This device's plan for `outgoing` into `incoming`. Analyses at most one
+/// new track end, unless the host cannot store it.
 fn transition_with<H: Host>(
     host: &H,
     style: &Style,
     outgoing: &Song,
     incoming: &Song,
-) -> Result<Option<TransitionPlan>, String> {
+) -> Result<Local, String> {
     // Each way out says why, so a transition that only crossfades can be told apart.
+    let tail_was_known = known(host, &outgoing.key, End::Tail);
     let Some(tail) = beats_at(host, &outgoing.key, End::Tail, style.keep)? else {
         info!("smartmix: no steady beat at the end of {}", outgoing.title);
-        return Ok(None);
+        return Ok(Local::Crossfade);
     };
+    let just_stored = !tail_was_known && known(host, &outgoing.key, End::Tail);
+    if just_stored && !known(host, &incoming.key, End::Head) {
+        return Ok(Local::Unfinished);
+    }
     let Some(head) = beats_at(host, &incoming.key, End::Head, style.keep)? else {
         info!(
             "smartmix: no steady beat at the start of {}",
             incoming.title
         );
-        return Ok(None);
+        return Ok(Local::Crossfade);
     };
 
     // The file's tag first, else what AudioMuse-AI measured.
@@ -113,7 +137,7 @@ fn transition_with<H: Host>(
             head.confidence,
             tag(1),
         );
-        return Ok(None);
+        return Ok(Local::Crossfade);
     }
 
     let Some(Planned {
@@ -127,7 +151,7 @@ fn transition_with<H: Host>(
             "smartmix: {} ({:.1} BPM) and {} ({:.1} BPM) do not line up within the tempo limits",
             outgoing.title, tail.bpm, incoming.title, head.bpm
         );
-        return Ok(None);
+        return Ok(Local::Crossfade);
     };
 
     if style.key_rule == KeyRule::Match && keys_clash(tail.key, head.key, speed) {
@@ -135,14 +159,14 @@ fn transition_with<H: Host>(
             "smartmix: the keys of {} ({:?}) and {} ({:?}) clash",
             outgoing.title, tail.key, incoming.title, head.key
         );
-        return Ok(None);
+        return Ok(Local::Crossfade);
     }
 
     info!(
         "smartmix: mixing {} ({:.1} BPM) into {} ({:.1} BPM) from {:.1} s, {bars} bars, {cut_bars} bars of the outro left out",
         outgoing.title, tail.bpm, incoming.title, head.bpm, plan.start
     );
-    Ok(Some(plan))
+    Ok(Local::Plan(plan))
 }
 
 /// AudioMuse-AI's plan when it has one, else this device's, and whether to
@@ -193,7 +217,12 @@ fn answer_with<H: Host>(
     }
 
     let plan = match transition_with(host, style, outgoing, incoming) {
-        Ok(plan) => plan,
+        Ok(Local::Plan(plan)) => Some(plan),
+        Ok(Local::Crossfade) => None,
+        Ok(Local::Unfinished) => {
+            again_ms = Some(NEXT_END_MS);
+            None
+        }
         Err(error) => {
             info!("smartmix: no plan for {}: {error}", incoming.title);
             None
@@ -221,6 +250,7 @@ kopuz_plugin_sdk::export_integration!(SmartMix);
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
 
     use kopuz_plugin_sdk::integration::{Bands, DeckCurves};
 
@@ -229,13 +259,17 @@ mod tests {
     use key::Mode;
     use style::Source;
 
-    /// A host with no audio, whose AudioMuse-AI answers `mix`; counts what is asked.
+    /// A host whose AudioMuse-AI answers `mix`; counts what is asked. It has
+    /// no audio and keeps nothing unless a test says so.
     struct Fake {
         mix: RefCell<Option<MuseAnswer>>,
         excerpts: Cell<u32>,
         asked: Cell<u32>,
         /// The keys of `a` and `b` in AudioMuse-AI's words.
         keys: [Option<(&'static str, &'static str)>; 2],
+        /// Every excerpt, `None` while no track has a copy.
+        audio: Option<Vec<f32>>,
+        store: Option<RefCell<HashMap<String, Vec<u8>>>>,
     }
 
     impl Fake {
@@ -245,6 +279,17 @@ mod tests {
                 excerpts: Cell::new(0),
                 asked: Cell::new(0),
                 keys: [None; 2],
+                audio: None,
+                store: None,
+            }
+        }
+
+        /// Tracks with a beat, and no AudioMuse-AI.
+        fn with_audio() -> Fake {
+            Fake {
+                audio: Some(pulse()),
+                store: Some(RefCell::default()),
+                ..Fake::answering(MuseAnswer::Unavailable)
             }
         }
     }
@@ -252,12 +297,19 @@ mod tests {
     impl Host for Fake {
         fn excerpt(&self, _: &str, _: End, _: f32) -> Result<Clip, String> {
             self.excerpts.set(self.excerpts.get() + 1);
-            Err("no copy yet".into())
+            Ok(Clip {
+                rate: RATE,
+                samples: self.audio.clone().ok_or("no copy yet")?,
+                offset: 0.,
+            })
         }
-        fn stored(&self, _: &str) -> Result<Option<Vec<u8>>, String> {
-            Ok(None)
+        fn stored(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+            let store = self.store.as_ref();
+            Ok(store.and_then(|store| store.borrow().get(key).cloned()))
         }
-        fn store(&self, _: &str, _: &[u8]) -> Result<(), String> {
+        fn store(&self, key: &str, value: &[u8]) -> Result<(), String> {
+            let store = self.store.as_ref().ok_or("the disk is full")?;
+            store.borrow_mut().insert(key.into(), value.to_vec());
             Ok(())
         }
         fn trim(&self, _: u32) -> Result<(), String> {
@@ -280,6 +332,16 @@ mod tests {
                 scale: scale.into(),
             })
         }
+    }
+
+    const RATE: u32 = 11_025;
+
+    /// 30 s of a low thump every half second.
+    fn pulse() -> Vec<f32> {
+        (0..30 * RATE)
+            .map(|n| (n % (RATE / 2)) as f32 / RATE as f32)
+            .map(|t| (2. * std::f32::consts::PI * 80. * t).sin() * (-t * 30.).exp())
+            .collect()
     }
 
     fn song(track: &str) -> Song {
@@ -331,6 +393,30 @@ mod tests {
         assert_eq!(answer.plan, Some(served_plan()));
         assert_eq!(answer.again_ms, None);
         assert_eq!(host.excerpts.get(), 0);
+    }
+
+    #[test]
+    fn a_call_analyses_one_new_track_end_and_asks_for_another_call() {
+        let host = Fake::with_audio();
+        let ask = || answer_with(&host, &with(Source::Local), &song("a"), &song("b"));
+
+        assert!(ask().again_ms.is_some(), "the next track is still to do");
+        assert_eq!(host.excerpts.get(), 1);
+        assert_eq!(ask().again_ms, None);
+        assert_eq!(host.excerpts.get(), 2);
+        ask();
+        assert_eq!(host.excerpts.get(), 2, "both ends are kept");
+    }
+
+    #[test]
+    fn a_host_that_keeps_nothing_is_not_asked_forever() {
+        let host = Fake {
+            store: None,
+            ..Fake::with_audio()
+        };
+        let answer = answer_with(&host, &with(Source::Local), &song("a"), &song("b"));
+        assert_eq!(answer.again_ms, None);
+        assert_eq!(host.excerpts.get(), 2);
     }
 
     /// What becomes of AudioMuse-AI's plan for songs in these keys, with A

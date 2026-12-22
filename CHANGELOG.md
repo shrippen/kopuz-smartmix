@@ -7,6 +7,9 @@
 - "Keys: Matching only" now also holds for mixes AudioMuse-AI plans: where
   the keys it measured clash, the tracks crossfade. A song whose key it does
   not know is mixed.
+- On slow devices, a mix planned on the device could be dropped without a
+  word: both tracks were analysed in one go, and kopuz stops that after 7 s.
+  Each track now gets its own go.
 
 ## 0.1.1 — 2026-11-29
 

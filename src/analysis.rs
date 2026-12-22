@@ -104,6 +104,18 @@ fn analyze_clip(clip: &Clip, end: End) -> Option<EndBeats> {
     })
 }
 
+/// What the store holds for `end` of `track`; `None` for a track not
+/// analysed yet, or by another version.
+fn stored<H: Host>(host: &H, track: &str, end: End) -> Option<Cached> {
+    let bytes = host.stored(&store_key(end.name(), track)).ok()??;
+    decode(&bytes)
+}
+
+/// Whether `beats_at` answers from the store, without decoding anything.
+pub fn known<H: Host>(host: &H, track: &str, end: End) -> bool {
+    stored(host, track, end).is_some()
+}
+
 /// The grid at `end` of `track`, `Ok(None)` when it has none. An `Err`
 /// means no audio was to be had yet; nothing is stored then, so a later
 /// call tries again.
@@ -113,13 +125,10 @@ pub fn beats_at<H: Host>(
     end: End,
     keep: u32,
 ) -> Result<Option<EndBeats>, String> {
-    let entry = store_key(end.name(), track);
-    if let Ok(Some(bytes)) = host.stored(&entry) {
-        match decode(&bytes) {
-            Some(Cached::Beats(beats)) => return Ok(Some(beats)),
-            Some(Cached::Failed) => return Ok(None),
-            None => {}
-        }
+    match stored(host, track, end) {
+        Some(Cached::Beats(beats)) => return Ok(Some(beats)),
+        Some(Cached::Failed) => return Ok(None),
+        None => {}
     }
 
     let clip = host.excerpt(track, end, EXCERPT_SECONDS)?;
@@ -130,7 +139,7 @@ pub fn beats_at<H: Host>(
     };
 
     let saved = host
-        .store(&entry, &encode(&cached))
+        .store(&store_key(end.name(), track), &encode(&cached))
         .and_then(|()| host.trim(keep.saturating_mul(ENTRIES_PER_TRACK)));
     if let Err(error) = saved {
         warn!("smartmix could not keep an analysis: {error}");
