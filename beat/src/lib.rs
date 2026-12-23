@@ -19,7 +19,6 @@ mod track;
 
 /// Excerpts shorter than this (seconds) give no reliable tempo.
 const MIN_SECONDS: f32 = 8.0;
-/// Beats per bar; downbeats are picked among this many phases.
 /// Fewer tracked beats than this give no tempo.
 const MIN_BEATS: usize = 4;
 use bars::BEATS_PER_BAR;
@@ -78,7 +77,7 @@ pub fn analyze(mono: &[f32], rate: u32, edge: Edge) -> Option<Beats> {
 
     let mut downbeats = Vec::new();
     let mut downbeat_confidence = 0.0;
-    if meter::is_four(&env.onset, &frames) {
+    if meter::is_four(&env, &frames, tempo.period as f64) {
         let start = bars::bar_start(&env, &frames, tempo.period as f64, edge);
         downbeat_confidence = start.confidence;
         downbeats = beats

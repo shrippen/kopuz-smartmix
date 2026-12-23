@@ -16,7 +16,7 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 | `kopuz-plugin.toml` | The manifest: what the plugin may use in kopuz and the settings kopuz shows for it. |
 | `src/lib.rs` | The entry kopuz calls. Decides whose plan plays (AudioMuse-AI, this device, none) and says why a pair is not mixed. |
 | `src/host.rs` | The seam to kopuz: every host call (audio excerpt, store, tempo tags, AudioMuse-AI's plan) as one trait, with the real host behind it. Holds the AudioMuse-AI client and the background HTTP under it. |
-| `src/audiomuse.rs` | The AudioMuse-AI client: its requests (fade points, transition, tempo), started in the background and collected over later calls, and its answers as a plan. Knows the network only through its `Net` trait. |
+| `src/audiomuse.rs` | The AudioMuse-AI client: its requests (fade points, transition, tempo), started in the background and collected over later calls, and its answers as a plan. Knows the network only through its `Net` trait. Beside it, `src/audiomuse/bounded.rs` is the size-limited map behind its caches and `src/audiomuse/tests.rs` holds its tests with the fake network; `tests/fixtures/audiomuse-transition.json` is a real answer they read. |
 | `src/analysis.rs` | Gets the beats at one end of a track: from the store if known, else from an excerpt through `beat/`, then stores them. Judges whether a result can be trusted. |
 | `src/record.rs` | The analysis of one track end (`EndBeats`) and its stored binary form with a format version. |
 | `src/key.rs` | The musical key of an excerpt and whether two keys mix. |
@@ -25,6 +25,7 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 | `src/phrase.rs` | Where in the outro the mix starts and how many bars it lasts, from each bar's loudness. |
 | `src/grid.rs` | Straightens a bar grid that keeps one tempo, so small timing scatter is not played as speed changes. |
 | `beat/` | Its own crate: tempo, beats, downbeats and pitch classes of a mono sound excerpt. Pure signal processing. |
+| `examples/measure/` | Stands where `lib.rs` stands: runs `analysis.rs` on audio files and prints what it finds and whether it would mix. Not part of the plugin. |
 | `scripts/`, `tools/` | Release helpers and the structure check. Not part of the plugin. |
 
 ## Layers
@@ -76,12 +77,12 @@ analyses both tracks itself; when neither works, kopuz keeps its own crossfade.
 |---|---|
 | A new setting | `kopuz-plugin.toml` (field), `src/style.rs` (typed value, default), the block that reads it, the settings table in `README.md` |
 | How the mix sounds (fades, bass swap, filter, mids) | `src/plan.rs` |
-| Where the mix starts or how long it lasts | `src/phrase.rs` |
+| Where the mix starts or how long it lasts | `src/phrase.rs`; the lengths to pick from in `src/style.rs`, which also set how many bars `src/analysis.rs` keeps |
 | Which tracks are mixed at all (trust, key rule, AudioMuse-AI or local) | `src/lib.rs`; the trust thresholds in `src/analysis.rs`, and `beat::CONFIDENT` for a track without a tempo tag |
 | Better tempo, beat or downbeat detection | `beat/` only |
 | Key detection or which keys go together | `src/key.rs` |
 | Store more per track | `src/record.rs` (raise the format version; the store key follows it) |
-| Another AudioMuse-AI request, or reading its answers differently | `src/audiomuse.rs` (and the fake in its tests) |
+| Another AudioMuse-AI request, or reading its answers differently | `src/audiomuse.rs` (and the fake in `src/audiomuse/tests.rs`) |
 | Use another host API | `src/host.rs` (trait, real host), the fakes in the tests of `src/lib.rs` and `src/analysis.rs`, the permission in `kopuz-plugin.toml` and its reason under "Permissions" in `README.md` |
 | Handle unsteady grids differently | `src/grid.rs` |
 

@@ -10,8 +10,19 @@ const STRONG_SWEEP_HZ: f32 = 800.;
 const DEFAULT_MID_DIP_DB: f32 = -6.;
 /// Mid cuts the settings offer, so a typo cannot ask for -60 dB.
 const MID_DIPS_DB: [f32; 4] = [0., -3., -6., -9.];
-/// Mix lengths a person may fix, in bars.
-pub const FIXED_BARS: [usize; 3] = [4, 8, 16];
+/// Mix lengths in bars.
+pub const SHORT: usize = 4;
+pub const MEDIUM: usize = 8;
+pub const LONG: usize = 16;
+/// For long intros and outros. Only as a person's choice: it takes twice the
+/// audio to find this many bars.
+pub const EXTRA_LONG: usize = 32;
+/// The lengths auto picks from, shortest first.
+pub const AUTO_LENGTHS: [usize; 3] = [SHORT, MEDIUM, LONG];
+/// The lengths a person may fix.
+const FIXED_LENGTHS: [usize; 4] = [SHORT, MEDIUM, LONG, EXTRA_LONG];
+/// How far before A's last bars the mix may start, to meet its outro.
+pub const LOOKBACK_BARS: usize = 16;
 
 /// Who plans the mix. The host hands the phone default (no local
 /// analysis) to a new setup on a phone.
@@ -151,7 +162,7 @@ impl Style {
             },
             bars: get("bars")
                 .and_then(|value| value.parse().ok())
-                .filter(|bars| FIXED_BARS.contains(bars))
+                .filter(|bars| FIXED_LENGTHS.contains(bars))
                 .map_or(base.bars, Bars::Fixed),
             key_rule: match get("key") {
                 Some("match") => KeyRule::Match,
@@ -261,6 +272,38 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_audiomuse_ignores_say_so() {
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+        let says_so = |key: &str| {
+            let help = field(&manifest, key)["help"].as_str().expect("help");
+            help.contains("mixes planned on this device")
+        };
+
+        for key in [
+            "bars",
+            "phrases",
+            "sweep",
+            "mid-dip",
+            "mid-dip-on",
+            "high-swap",
+        ] {
+            assert!(says_so(key), "{key}");
+        }
+        assert!(!says_so("key"), "the key rule holds for every plan");
+    }
+
+    #[test]
+    fn the_manifest_and_the_crate_share_a_version() {
+        // A release takes its tag from the manifest.
+        let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
+        assert_eq!(
+            manifest["version"].as_str(),
+            Some(env!("CARGO_PKG_VERSION")),
+            "raise both kopuz-plugin.toml and Cargo.toml"
+        );
+    }
+
+    #[test]
     fn the_manifest_defaults_are_the_style_defaults() {
         let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
         let keys = [
@@ -323,7 +366,7 @@ mod tests {
     fn the_manifest_choices_are_the_style_choices() {
         let manifest: toml::Table = MANIFEST.parse().expect("manifest parses");
         let dips: Vec<String> = MID_DIPS_DB.iter().map(f32::to_string).collect();
-        let bars: Vec<String> = FIXED_BARS.iter().map(usize::to_string).collect();
+        let bars: Vec<String> = FIXED_LENGTHS.iter().map(usize::to_string).collect();
 
         assert_eq!(options(&manifest, "mid-dip"), dips);
         assert_eq!(options(&manifest, "bars")[0], "auto");

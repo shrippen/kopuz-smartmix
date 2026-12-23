@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- Mix length 32 bars, for techno and house with long intros and outros. It
+  analyses twice as much of each track, so tracks are analysed once more.
+
+### Improved
+
+- Songs in 3/4 are told from 4/4 also with a snare or a kick on every beat,
+  and crossfade. The log says why a song is not mixed.
+- Every track is analysed once more, as stored analyses do not know this yet.
+- The settings say which of them only shape mixes planned on this device.
+
+### Fixed
+
+- "Keys: Matching only" now also holds for mixes AudioMuse-AI plans: where
+  the keys it measured clash, the tracks crossfade. A song whose key it does
+  not know is mixed.
+- On slow devices, a mix planned on the device could be dropped without a
+  word: both tracks were analysed in one go, and kopuz stops that after 7 s.
+  Each track now gets its own go.
+- Songs around 70 BPM could crash the plugin while it analysed them, each
+  time anew.
+
+### Note
+
+- Builds against kopuz's master of 2026-12-22. It loads in the same kopuz
+  versions as 0.1.1, that is 1.1.0 and newer.
+
 ## 0.1.1 — 2026-11-29
 
 Builds against kopuz's master now that the plugin APIs it uses are

@@ -11,7 +11,7 @@
 //! fades out or builds up gets a long mix, two that stay loud a short one.
 
 use crate::record::EndBeats;
-use crate::style::{Bars, Phrases, Style};
+use crate::style::{AUTO_LENGTHS, Bars, LONG, LOOKBACK_BARS, MEDIUM, Phrases, SHORT, Style};
 
 /// Bars averaged on each side of a possible section start.
 const SIDE_BARS: usize = 4;
@@ -19,13 +19,6 @@ const SIDE_BARS: usize = 4;
 const SECTION_DB: f32 = 4.;
 /// How close to its loudest a track's edge must stay to count as full.
 const FULL_DB: f32 = 1.5;
-/// How far before A's last bars the mix may start, to meet its outro.
-const LOOKBACK_BARS: usize = 16;
-/// Mix lengths, shortest first.
-const SHORT: usize = 4;
-const MEDIUM: usize = 8;
-const LONG: usize = 16;
-const LENGTHS: [usize; 3] = [SHORT, MEDIUM, LONG];
 /// Bars in a phrase; sections start on phrase lines.
 const PHRASE_BARS: usize = 8;
 /// How far off a phrase line a section start may be and still snap onto it.
@@ -99,18 +92,22 @@ fn intro_bars(b: &EndBeats, entry: usize) -> Option<usize> {
     let (end, _) = sections(&b.loudness_db)
         .into_iter()
         .find(|&(at, change)| change > 0. && (entry + SHORT..=entry + LONG).contains(&at))?;
-    LENGTHS.into_iter().rev().find(|&bars| bars <= end - entry)
+    AUTO_LENGTHS
+        .into_iter()
+        .rev()
+        .find(|&bars| bars <= end - entry)
+}
+
+/// How far A's last bars lie below its loudest.
+fn end_drop(a: &EndBeats) -> Option<f32> {
+    let top = peak(&a.loudness_db)?;
+    let last = a.loudness_db.last_chunk::<SIDE_BARS>()?;
+    Some(top - mean(last))
 }
 
 /// Whether A's last bars are quieter than its loudest: an outro or fade.
 fn fades(a: &EndBeats) -> bool {
-    let (Some(top), Some(last)) = (
-        peak(&a.loudness_db),
-        a.loudness_db.last_chunk::<SIDE_BARS>(),
-    ) else {
-        return false;
-    };
-    mean(last) < top - SECTION_DB
+    end_drop(a).is_some_and(|db| db > SECTION_DB)
 }
 
 /// How far B's bars from `entry` on start below its loudest.
@@ -122,13 +119,7 @@ fn headroom(b: &EndBeats, entry: usize) -> Option<f32> {
 
 /// Whether A plays at about its loudest to the end.
 fn ends_full(a: &EndBeats) -> bool {
-    let (Some(top), Some(last)) = (
-        peak(&a.loudness_db),
-        a.loudness_db.last_chunk::<SIDE_BARS>(),
-    ) else {
-        return false;
-    };
-    mean(last) >= top - FULL_DB
+    end_drop(a).is_some_and(|db| db <= FULL_DB)
 }
 
 /// The length the two tracks call for.
@@ -190,6 +181,7 @@ pub fn starts(a: &EndBeats, bars: usize, phrases: Phrases) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::EXTRA_LONG;
 
     const LOUD: f32 = -10.;
     const QUIET: f32 = -20.;
@@ -242,11 +234,18 @@ mod tests {
     }
 
     #[test]
+    fn auto_never_takes_the_extra_long_mix() {
+        let a = grid(levels(&[(LOUD, 20), (QUIET, 40)]));
+        let b = grid(levels(&[(QUIET, 34), (LOUD, 20)]));
+        assert!(!lengths(&a, &b, 2, &auto()).contains(&EXTRA_LONG));
+    }
+
+    #[test]
     fn every_length_is_tried_once() {
         let a = grid(levels(&[(LOUD, 30)]));
         let mut tried = lengths(&a, &a, 2, &auto());
         tried.sort_unstable();
-        assert_eq!(tried, LENGTHS.to_vec());
+        assert_eq!(tried, AUTO_LENGTHS.to_vec());
     }
 
     #[test]

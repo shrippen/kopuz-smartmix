@@ -17,7 +17,9 @@ use crate::Edge;
 use crate::chroma::{PITCH_CLASSES, chroma};
 use crate::envelope::Envelope;
 use crate::peaks::peak_near;
+use crate::quality::mean;
 
+/// Downbeats are picked among this many phases.
 pub(crate) const BEATS_PER_BAR: usize = 4;
 /// Accent lookup window around a beat, as a share of the period.
 const ACCENT_SHARE: f64 = 0.1;
@@ -41,7 +43,7 @@ pub(crate) struct BarStart {
 }
 
 /// Onset strength at each tracked beat; 0 where there is none.
-fn accents(band: &[f32], frames: &[f64], period: f64) -> Vec<f32> {
+pub(crate) fn accents(band: &[f32], frames: &[f64], period: f64) -> Vec<f32> {
     let half = (period * ACCENT_SHARE).max(2.0);
     frames
         .iter()
@@ -77,7 +79,7 @@ fn phase_mean(accents: &[f32], range: std::ops::Range<usize>, phase: usize) -> f
         .filter(|k| k % BEATS_PER_BAR == phase)
         .map(|k| accents[k])
         .collect();
-    picked.iter().sum::<f32>() / picked.len().max(1) as f32
+    mean(&picked)
 }
 
 fn cosine(a: &[f32; PITCH_CLASSES], b: &[f32; PITCH_CLASSES]) -> f32 {

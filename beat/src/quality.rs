@@ -21,6 +21,11 @@ const MAX_JUMP_SHARE: f64 = 0.15;
 const ONSET_MIN: f32 = 1.0;
 const ONSET_FRAMES: f64 = 2.0;
 
+/// 0 for no values.
+pub(crate) fn mean(x: &[f32]) -> f32 {
+    x.iter().sum::<f32>() / x.len().max(1) as f32
+}
+
 pub(crate) fn median(mut x: Vec<f64>) -> f64 {
     x.sort_by(f64::total_cmp);
     x[x.len() / 2]
@@ -80,7 +85,7 @@ pub(crate) fn continuity(beats: &[f64]) -> f32 {
 /// Share of beats (frames) that sit on an onset; beats carried across a
 /// silent stretch do not.
 pub(crate) fn onset_share(env: &[f32], frames: &[f64]) -> f32 {
-    let mean = env.iter().sum::<f32>() / env.len().max(1) as f32;
+    let mean = mean(env);
     let hits = frames
         .iter()
         .filter(|&&f| {
@@ -88,4 +93,15 @@ pub(crate) fn onset_share(env: &[f32], frames: &[f64]) -> f32 {
         })
         .count();
     hits as f32 / frames.len().max(1) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mean_of_nothing_is_zero() {
+        assert_eq!(mean(&[]), 0.0);
+        assert_eq!(mean(&[1.0, 2.0, 6.0]), 3.0);
+    }
 }

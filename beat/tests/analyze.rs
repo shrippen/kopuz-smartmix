@@ -165,6 +165,16 @@ fn octave_is_kept() {
     }
 }
 
+#[test]
+fn the_slowest_tempos_do_not_crash() {
+    // Their beat is as long as the search allows, so refining it looks
+    // past the longest lag.
+    for bpm in [69.0, 70.0, 71.0, 72.0] {
+        let x = track(bpm, 11_025, 40.0, 0.1, true);
+        assert!(analyze(&x, 11_025, Edge::End).is_some(), "{bpm} BPM");
+    }
+}
+
 /// Tresillo kicks (3+3+2 sixteenths, twice per bar) with hats on the eighths
 /// and a snare-like burst on beats 2 and 4. The kick spacing of 1.5 beats
 /// invites a 3:2 tempo error.
@@ -478,6 +488,110 @@ fn add_snare(x: &mut [f32], rate: u32, rng: &mut Rng, at: f64, amp: f32) {
         let body = (std::f32::consts::TAU * 180.0 * t).sin() * (-t / 0.03).exp();
         *s += amp * (0.3 * body + rng.noise() * (-t / 0.05).exp());
     }
+}
+
+/// Repeats `bar`, a list of steps half a beat apart: `K` a kick, `S` a
+/// snare, `h` a hat.
+fn stepped(bpm: f64, bar: &[&str]) -> Vec<f32> {
+    let step = 30.0 / bpm;
+    let mut x = vec![0.0; (METER_SECONDS * METER_RATE as f64) as usize];
+    let mut rng = Rng(bpm as u64 * 7919 + 13);
+    let steps = ((METER_SECONDS - 0.1) / step) as usize;
+    for k in 0..steps {
+        let at = 0.1 + k as f64 * step;
+        let sounds = bar[k % bar.len()];
+        if sounds.contains('K') {
+            add_kick(&mut x, METER_RATE, at, 1.0);
+        }
+        if sounds.contains('S') {
+            add_snare(&mut x, METER_RATE, &mut rng, at, 0.5);
+        }
+        if sounds.contains('h') {
+            add_hat(&mut x, METER_RATE, &mut rng, at, 0.3);
+        }
+    }
+    x
+}
+
+const METER_RATE: u32 = 11_025;
+const METER_SECONDS: f64 = 55.0;
+/// Tempos the meter tests go through.
+const METER_BPMS: std::ops::Range<u32> = 70..180;
+const METER_BPM_STEP: usize = 7;
+
+/// How many of `METER_BPMS` read `bar` as 4-beat bars, and how many there are.
+fn read_as_four(bar: &[&str]) -> (usize, usize) {
+    let tempos = METER_BPMS.step_by(METER_BPM_STEP);
+    let four = tempos.clone().filter(|&bpm| {
+        let x = stepped(bpm.into(), bar);
+        analyze(&x, METER_RATE, Edge::End).is_some_and(|r| !r.downbeats.is_empty())
+    });
+    (four.count(), tempos.len())
+}
+
+#[test]
+fn three_four_is_never_read_as_four_bars() {
+    let grooves: [&[&str]; 4] = [
+        &["K", "h", "S", "h", "S", "h"],
+        &["K", "", "S", "", "S", ""],
+        &["Kh", "", "h", "", "h", ""],
+        // A kick on every beat, as in dance music.
+        &["K", "h", "KS", "h", "KS", "h"],
+    ];
+    for bar in grooves {
+        assert_eq!(read_as_four(bar).0, 0, "{bar:?}");
+    }
+}
+
+#[test]
+fn four_four_is_read_as_four_bars_at_every_tempo() {
+    let grooves: [&[&str]; 2] = [
+        &["K", "h", "S", "h", "K", "h", "S", "h"],
+        &["K", "h", "KS", "h", "K", "h", "KS", "h"],
+    ];
+    for bar in grooves {
+        let (four, all) = read_as_four(bar);
+        assert_eq!(four, all, "{bar:?}");
+    }
+}
+
+#[test]
+fn equal_kicks_are_not_read_as_bars_of_three() {
+    // At these tempos the beats drift against the envelope's frames in a
+    // cycle of about three, which shows in how strong equal kicks measure.
+    let house = ["K", "h", "KS", "h", "K", "h", "KS", "h"];
+    for bpm in [85.0, 90.0, 106.0, 121.9, 126.5, 132.1] {
+        let r = analyze(&stepped(bpm, &house), METER_RATE, Edge::End).expect("beats");
+        assert!(!r.downbeats.is_empty(), "{bpm} BPM");
+    }
+}
+
+#[test]
+fn six_eight_counted_in_two_keeps_its_main_beats() {
+    // Three eighths to a beat: kick on 1, snare on 4. Bars of 4 beats are
+    // two bars of 6/8, so their downbeats are the kicks.
+    let (bpm, eighth) = (100.0, 0.2);
+    let mut x = vec![0.0; (METER_SECONDS * METER_RATE as f64) as usize];
+    let mut rng = Rng(77);
+    let mut kicks = Vec::new();
+    for k in 0..(METER_SECONDS / eighth) as usize {
+        let at = 0.1 + k as f64 * eighth;
+        add_hat(&mut x, METER_RATE, &mut rng, at, 0.3);
+        match k % 6 {
+            0 => {
+                add_kick(&mut x, METER_RATE, at, 1.0);
+                kicks.push(at);
+            }
+            3 => add_snare(&mut x, METER_RATE, &mut rng, at, 0.5),
+            _ => {}
+        }
+    }
+
+    let r = analyze(&x, METER_RATE, Edge::End).expect("beats");
+    assert!((r.bpm - bpm).abs() < 0.5, "bpm {}", r.bpm);
+    assert!(r.downbeats.len() >= 15, "{} downbeats", r.downbeats.len());
+    let err = downbeat_error(&r.downbeats, &kicks, 0.0);
+    assert!(err < BEAT_TOLERANCE_S, "downbeat off by {err:.3} s");
 }
 
 /// Plays one bar per entry of `bars` (beats in that bar), from 0.1 s: a kick
