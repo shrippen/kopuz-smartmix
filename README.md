@@ -63,7 +63,8 @@ cargo build --release --target wasm32-wasip2
 ```
 
 `beat/` is the analysis (tempo, beats, downbeats, pitch classes), plain Rust
-without dependencies; the plugin around it is `src/`.
+without dependencies; the plugin around it is `src/`. More in
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 To build against a kopuz checkout that is not released yet, point the SDK at
 it in `.cargo/config.toml` (not committed):
@@ -97,4 +98,4 @@ Opus files are not decoded.
 
 ## License
 
-EUPL-1.2, like kopuz.
+[EUPL-1.2](LICENSE), like kopuz.
